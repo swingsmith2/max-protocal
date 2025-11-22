@@ -1,0 +1,542 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import "./MAXAdmin.sol";
+import "./interfaces/IMAXToken.sol";
+import "./interfaces/IMAXReferral.sol";
+import "./interfaces/IMAXNFT.sol";
+import "./interfaces/IMAXStake.sol";
+import "./interfaces/IPancakeRouter.sol";
+import "./interfaces/IPancakePair.sol";
+
+contract MAXLiquidityVault is MAXAdmin {
+    using SafeERC20 for IERC20;
+    
+    IMAXToken public token;
+    IMAXReferral public referral;
+    IMAXNFT public nftContract;
+    address public stakeContract; // 质押合约地址
+    IERC20 public usdt;
+    IPancakeRouter public router;
+    IPancakePair public pair;
+    
+    // 初始化标志（用于解决循环依赖）
+    bool private _stakeContractInitialized;
+    
+    // 用户LP份额
+    mapping(address => uint256) public lpShares; // 用户LP数量
+    uint256 public totalLPShares; // 总LP数量
+    address[] public usersWithLP; // 有LP的用户列表
+    mapping(address => bool) public isUserWithLP; // 是否在有LP用户列表中
+    
+    // 挖矿相关
+    uint256 public dailyDrawdownRate = 300; // 每日抽底池比例，基础10000，300表示3%
+    uint256 public lastSettleDay; // 上次结算日期
+    uint256 public dailyMiningOutput; // 每日挖矿产出（1.2%）
+    uint256 public dailyStakeReward; // 每日质押奖励（0.3%）
+    
+    // 用户挖矿收益
+    mapping(address => uint256) public pendingMiningReward; // 待领取的挖矿收益
+    
+    // 事件
+    event Deposit(address indexed user, uint256 amount);
+    event LPAdded(uint256 usdtAmount, uint256 tokenAmount, uint256 liquidity);
+    event LPRemoved(address indexed user, uint256 lpAmount, uint256 usdtReceived);
+    event DailySettled(uint256 drawdownAmount, uint256 miningOutput, uint256 stakeReward, uint256 burnAmount);
+    event MiningRewardClaimed(address indexed user, uint256 amount);
+    event RewardDistributed(address indexed user, uint256 amount, string rewardType);
+    event StakeContractUpdated(address indexed oldContract, address indexed newContract);
+    
+    constructor(
+        address _projectWallet,
+        address _token,
+        address _referral,
+        address _nftContract,
+        address _stakeContract,
+        address _usdt,
+        address _router,
+        address _pair
+    ) MAXAdmin(_projectWallet) {
+        token = IMAXToken(_token);
+        referral = IMAXReferral(_referral);
+        nftContract = IMAXNFT(_nftContract);
+        stakeContract = _stakeContract;
+        usdt = IERC20(_usdt);
+        router = IPancakeRouter(_router);
+        pair = IPancakePair(_pair);
+        
+        // 授权
+        usdt.forceApprove(_router, type(uint256).max);
+        // token 是接口类型，需要先转换为 IERC20 才能使用 forceApprove
+        IERC20(address(token)).forceApprove(_router, type(uint256).max);
+        
+        // 如果传入零地址，稍后通过 initializeStakeContract 设置
+        if (_stakeContract != address(0)) {
+            stakeContract = _stakeContract;
+            _stakeContractInitialized = true;
+        }
+    }
+    
+    /**
+     * @dev 初始化质押合约地址（解决循环依赖）
+     * 只能调用一次，只能由 owner 调用
+     * @param _stakeContract 质押合约地址
+     */
+    function initializeStakeContract(address _stakeContract) external onlyOwner {
+        require(_stakeContract != address(0), "MAXLiquidityVault: zero address");
+        require(!_stakeContractInitialized, "MAXLiquidityVault: already initialized");
+        require(stakeContract == address(0), "MAXLiquidityVault: already set");
+        
+        address oldContract = stakeContract;
+        stakeContract = _stakeContract;
+        _stakeContractInitialized = true;
+        emit StakeContractUpdated(oldContract, _stakeContract);
+    }
+    
+    // 入金
+    function deposit(uint256 amountUSDT) external {
+        bytes32 depositSwitch = keccak256("DEPOSIT_SWITCH");
+        require(switches[depositSwitch], "MAXLiquidityVault: deposit is closed");
+        
+        usdt.safeTransferFrom(msg.sender, address(this), amountUSDT);
+        
+        // 分配逻辑
+        uint256 lpAmount = amountUSDT * 50 / 100; // 50%添加LP
+        uint256 nftReward = amountUSDT * 5 / 100; // 5%给NFT用户
+        uint256 burnAmount = amountUSDT * 12 / 100; // 12%买MAX打黑洞
+        uint256 directReward = amountUSDT * 8 / 100; // 8%直推奖励
+        uint256 indirectReward = amountUSDT * 5 / 100; // 5%间推奖励
+        uint256 levelReward = amountUSDT * 20 / 100; // 20%等级奖励
+        
+        // 1. 50%添加LP
+        if (lpAmount > 0) {
+            _addLiquidity(lpAmount, msg.sender);
+        }
+        
+        // 2. 5%给NFT用户分（购买MAX后分配）
+        if (nftReward > 0) {
+            _distributeToNFT(nftReward);
+        }
+        
+        // 3. 12%买MAX打黑洞
+        if (burnAmount > 0) {
+            _buyAndBurn(burnAmount);
+        }
+        
+        // 4. 8%直推奖励
+        if (directReward > 0) {
+            _distributeDirectReward(msg.sender, directReward);
+        }
+        
+        // 5. 5%间推奖励
+        if (indirectReward > 0) {
+            _distributeIndirectReward(msg.sender, indirectReward);
+        }
+        
+        // 6. 20%等级奖励
+        if (levelReward > 0) {
+            _distributeLevelReward(levelReward);
+        }
+        
+        // 更新业绩（按100%计算）
+        referral.addPerformance(msg.sender, amountUSDT);
+        
+        // 触发NFT释放（如果用户持有NFT）
+        try nftContract.triggerRelease(msg.sender) {} catch {}
+        
+        emit Deposit(msg.sender, amountUSDT);
+    }
+    
+    // 添加流动性
+    function _addLiquidity(uint256 usdtAmount, address user) internal {
+        // 计算需要购买的MAX数量（通过路由获取）
+        address[] memory path = new address[](2);
+        path[0] = address(usdt);
+        path[1] = address(token);
+        
+        uint256[] memory amounts = router.getAmountsOut(usdtAmount / 2, path);
+        uint256 tokenAmount = amounts[1];
+        
+        // 购买MAX
+        router.swapExactTokensForTokens(
+            usdtAmount / 2,
+            0,
+            path,
+            address(this),
+            block.timestamp + 300
+        );
+        
+        // 添加流动性
+        (uint256 amountA, uint256 amountB, uint256 liquidity) = router.addLiquidity(
+            address(usdt),
+            address(token),
+            usdtAmount / 2,
+            tokenAmount,
+            0,
+            0,
+            address(this),
+            block.timestamp + 300
+        );
+        
+        // 记录用户LP份额
+        lpShares[user] += liquidity;
+        totalLPShares += liquidity;
+        
+        // 添加到用户列表
+        if (!isUserWithLP[user] && liquidity > 0) {
+            usersWithLP.push(user);
+            isUserWithLP[user] = true;
+        }
+        
+        emit LPAdded(usdtAmount / 2, tokenAmount, liquidity);
+    }
+    
+    // 分配NFT奖励
+    function _distributeToNFT(uint256 amount) internal {
+        // 购买MAX代币
+        address[] memory path = new address[](2);
+        path[0] = address(usdt);
+        path[1] = address(token);
+        
+        uint256[] memory amounts = router.swapExactTokensForTokens(
+            amount,
+            0,
+            path,
+            address(this),
+            block.timestamp + 300
+        );
+        
+        // 转账到NFT合约并分配
+        token.transfer(address(nftContract), amounts[1]);
+        nftContract.distributeReward(amounts[1]);
+    }
+    
+    // 买币打黑洞
+    function _buyAndBurn(uint256 amount) internal {
+        address[] memory path = new address[](2);
+        path[0] = address(usdt);
+        path[1] = address(token);
+        
+        uint256[] memory amounts = router.swapExactTokensForTokens(
+            amount,
+            0,
+            path,
+            address(this),
+            block.timestamp + 300
+        );
+        
+        // 销毁
+        token.burn(amounts[1]);
+    }
+    
+    // 直推奖励
+    function _distributeDirectReward(address user, uint256 amount) internal {
+        address parent = referral.parent(user);
+        if (parent == address(0) || lpShares[parent] == 0) {
+            // 没有上级或上级没有LP，转到项目方
+            usdt.safeTransfer(projectWallet, amount);
+            return;
+        }
+        
+        // 购买MAX给上级
+        address[] memory path = new address[](2);
+        path[0] = address(usdt);
+        path[1] = address(token);
+        
+        uint256[] memory amounts = router.swapExactTokensForTokens(
+            amount,
+            0,
+            path,
+            parent,
+            block.timestamp + 300
+        );
+        
+        emit RewardDistributed(parent, amounts[1], "DIRECT");
+    }
+    
+    // 间推奖励
+    function _distributeIndirectReward(address user, uint256 amount) internal {
+        address parent = referral.parent(user);
+        if (parent == address(0)) {
+            usdt.safeTransfer(projectWallet, amount);
+            return;
+        }
+        
+        address grandParent = referral.parent(parent);
+        if (grandParent == address(0) || lpShares[grandParent] == 0) {
+            usdt.safeTransfer(projectWallet, amount);
+            return;
+        }
+        
+        // 购买MAX给间推上级
+        address[] memory path = new address[](2);
+        path[0] = address(usdt);
+        path[1] = address(token);
+        
+        uint256[] memory amounts = router.swapExactTokensForTokens(
+            amount,
+            0,
+            path,
+            grandParent,
+            block.timestamp + 300
+        );
+        
+        emit RewardDistributed(grandParent, amounts[1], "INDIRECT");
+    }
+    
+    // 等级奖励
+    function _distributeLevelReward(uint256 totalAmount) internal {
+        // 统计各等级人数
+        uint256[6] memory levelCounts; // NONE, M1-M5
+        address[] memory allUsers = _getAllUsersWithLP();
+        
+        for (uint256 i = 0; i < allUsers.length; i++) {
+            IMAXReferral.Level level = referral.userLevel(allUsers[i]);
+            if (level != IMAXReferral.Level.NONE) {
+                levelCounts[uint256(level)]++;
+            }
+        }
+        
+        // 分配各等级奖励
+        uint256[6] memory levelRates = [uint256(0), 6, 5, 4, 3, 2]; // M1-M5对应6%,5%,4%,3%,2%
+        uint256 distributed = 0;
+        
+        for (uint256 level = 1; level <= 5; level++) {
+            if (levelCounts[level] == 0) continue;
+            
+            uint256 levelReward = totalAmount * levelRates[level] / 100;
+            uint256 rewardPerUser = levelReward / levelCounts[level];
+            
+            // 分配给该等级所有用户
+            for (uint256 i = 0; i < allUsers.length; i++) {
+                if (uint256(referral.userLevel(allUsers[i])) == level) {
+                    // 购买MAX给用户
+                    address[] memory path = new address[](2);
+                    path[0] = address(usdt);
+                    path[1] = address(token);
+                    
+                    uint256 usdtAmount = rewardPerUser;
+                    if (usdt.balanceOf(address(this)) < usdtAmount) {
+                        usdtAmount = usdt.balanceOf(address(this));
+                    }
+                    
+                    if (usdtAmount > 0) {
+                        router.swapExactTokensForTokens(
+                            usdtAmount,
+                            0,
+                            path,
+                            allUsers[i],
+                            block.timestamp + 300
+                        );
+                        
+                        emit RewardDistributed(allUsers[i], 0, "LEVEL");
+                        distributed += usdtAmount;
+                    }
+                }
+            }
+        }
+        
+        // 剩余转到项目方
+        if (distributed < totalAmount) {
+            uint256 remaining = totalAmount - distributed;
+            usdt.safeTransfer(projectWallet, remaining);
+        }
+    }
+    
+    // 获取所有有LP的用户
+    function _getAllUsersWithLP() internal view returns (address[] memory) {
+        return usersWithLP;
+    }
+    
+    // 移除LP
+    function removeLP(uint256 lpAmount) external {
+        require(lpShares[msg.sender] >= lpAmount, "MAXLiquidityVault: insufficient LP");
+        
+        // 移除流动性
+        (uint256 amountUSDT, uint256 amountToken) = router.removeLiquidity(
+            address(usdt),
+            address(token),
+            lpAmount,
+            0,
+            0,
+            address(this),
+            block.timestamp + 300
+        );
+        
+        // 用户获得100%的U
+        usdt.safeTransfer(msg.sender, amountUSDT);
+        
+        // MAX代币销毁
+        token.burn(amountToken);
+        
+        // 更新份额
+        lpShares[msg.sender] -= lpAmount;
+        totalLPShares -= lpAmount;
+        
+        // 如果LP为0，从列表中移除
+        if (lpShares[msg.sender] == 0 && isUserWithLP[msg.sender]) {
+            // 从数组中移除
+            for (uint256 i = 0; i < usersWithLP.length; i++) {
+                if (usersWithLP[i] == msg.sender) {
+                    usersWithLP[i] = usersWithLP[usersWithLP.length - 1];
+                    usersWithLP.pop();
+                    isUserWithLP[msg.sender] = false;
+                    break;
+                }
+            }
+        }
+        
+        // 更新业绩（按LP占比扣除）
+        uint256 performanceToDeduct = (amountUSDT * 2 * totalLPShares) / (totalLPShares + lpAmount);
+        if (performanceToDeduct > 0) {
+            referral.subtractPerformance(msg.sender, performanceToDeduct);
+        }
+        
+        emit LPRemoved(msg.sender, lpAmount, amountUSDT);
+        
+        // 触发NFT释放（如果用户持有NFT）
+        try nftContract.triggerRelease(msg.sender) {} catch {}
+    }
+    
+    // 每日结算（第一个触发的人执行）
+    function settleDaily() external {
+        uint256 currentDay = block.timestamp / 1 days;
+        require(currentDay > lastSettleDay, "MAXLiquidityVault: already settled today");
+        
+        // 获取池子总价值
+        (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
+        address token0 = pair.token0();
+        uint256 poolValue;
+        
+        if (token0 == address(usdt)) {
+            poolValue = uint256(reserve0) * 2; // USDT数量 * 2（因为LP是50/50）
+        } else {
+            poolValue = uint256(reserve1) * 2;
+        }
+        
+        // 计算抽底池数量（3%）
+        uint256 drawdownAmount = poolValue * dailyDrawdownRate / 10000;
+        
+        // 分配：1.5%打黑洞销毁，1.2%挖矿产出，0.3%质押奖励
+        uint256 burnAmount = drawdownAmount * 15 / 30; // 1.5%
+        uint256 miningOutput = drawdownAmount * 12 / 30; // 1.2%
+        uint256 stakeReward = drawdownAmount * 3 / 30; // 0.3%
+        
+        // 从池子中抽取USDT（通过移除部分LP实现）
+        // 计算需要移除的LP数量
+        uint256 totalLP = pair.balanceOf(address(this));
+        if (totalLP > 0) {
+            uint256 lpToRemove = (totalLP * dailyDrawdownRate) / 10000;
+            if (lpToRemove > 0) {
+                (uint256 amountUSDT, uint256 amountToken) = router.removeLiquidity(
+                    address(usdt),
+                    address(token),
+                    lpToRemove,
+                    0,
+                    0,
+                    address(this),
+                    block.timestamp + 300
+                );
+                
+                // 1.5%买MAX打黑洞
+                if (burnAmount > 0) {
+                    address[] memory path = new address[](2);
+                    path[0] = address(usdt);
+                    path[1] = address(token);
+                    uint256 usdtForBurn = amountUSDT * 15 / 30;
+                    if (usdtForBurn > 0 && usdt.balanceOf(address(this)) >= usdtForBurn) {
+                        uint256[] memory amounts = router.swapExactTokensForTokens(
+                            usdtForBurn,
+                            0,
+                            path,
+                            address(this),
+                            block.timestamp + 300
+                        );
+                        token.burn(amounts[1]);
+                    }
+                }
+            }
+        }
+        
+        // 更新挖矿产出（存储USDT数量，领取时再买MAX）
+        dailyMiningOutput = miningOutput;
+        dailyStakeReward = stakeReward;
+        lastSettleDay = currentDay;
+        
+        emit DailySettled(drawdownAmount, miningOutput, stakeReward, burnAmount);
+        
+        // 分配质押奖励
+        if (stakeReward > 0) {
+            // 购买MAX给质押合约
+            address[] memory path = new address[](2);
+            path[0] = address(usdt);
+            path[1] = address(token);
+            uint256 usdtForStake = stakeReward;
+            if (usdt.balanceOf(address(this)) >= usdtForStake) {
+                uint256[] memory amounts = router.swapExactTokensForTokens(
+                    usdtForStake,
+                    0,
+                    path,
+                    address(this),
+                    block.timestamp + 300
+                );
+                if (stakeContract != address(0)) {
+                    token.transfer(stakeContract, amounts[1]);
+                    IMAXStake(stakeContract).addReward(amounts[1], "DAILY_DRAWDOWN");
+                }
+            }
+        }
+    }
+    
+    // 领取挖矿收益
+    function claimMining() external {
+        require(totalLPShares > 0, "MAXLiquidityVault: no LP shares");
+        require(lpShares[msg.sender] > 0, "MAXLiquidityVault: no LP shares");
+        
+        // 计算用户应得收益
+        uint256 userReward = (dailyMiningOutput * lpShares[msg.sender]) / totalLPShares;
+        
+        if (userReward > 0) {
+            // 购买MAX给用户
+            address[] memory path = new address[](2);
+            path[0] = address(usdt);
+            path[1] = address(token);
+            
+            uint256 usdtAmount = userReward;
+            if (usdt.balanceOf(address(this)) < usdtAmount) {
+                usdtAmount = usdt.balanceOf(address(this));
+            }
+            
+            if (usdtAmount > 0) {
+                uint256[] memory amounts = router.swapExactTokensForTokens(
+                    usdtAmount,
+                    0,
+                    path,
+                    msg.sender,
+                    block.timestamp + 300
+                );
+                
+                emit MiningRewardClaimed(msg.sender, amounts[1]);
+            }
+        }
+        
+        // 触发NFT释放（如果用户持有NFT）
+        try nftContract.triggerRelease(msg.sender) {} catch {}
+    }
+    
+    // 设置每日抽底池比例
+    function setDailyDrawdownRate(uint256 rate) external onlyOwner {
+        require(rate <= 1000, "MAXLiquidityVault: rate too high"); // 最大10%
+        dailyDrawdownRate = rate;
+    }
+    
+    // 查询用户待领取挖矿收益（返回MAX代币数量，需要根据当前价格计算）
+    function getPendingMiningReward(address user) external view returns (uint256) {
+        if (totalLPShares == 0 || lpShares[user] == 0) return 0;
+        // 返回USDT数量，实际领取时会买成MAX
+        return (dailyMiningOutput * lpShares[user]) / totalLPShares;
+    }
+}
+
