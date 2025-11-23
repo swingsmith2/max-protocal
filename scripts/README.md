@@ -32,14 +32,7 @@ npx hardhat run scripts/deploy.ts --network bsc
 **环境变量:**
 - `PRIVATE_KEY`: 部署账户私钥
 - `PROJECT_WALLET`: 项目方钱包地址（可选，默认使用部署账户）
-- `DEPLOY_MOCK_USDT`: 设置为 `true` 时部署 Mock USDT（用于测试）
 - `USDT_ADDRESS`: 自定义 USDT 地址（如果设置了，会使用此地址而不是配置中的地址）
-
-**Mock USDT 说明:**
-- 在 `hardhat` 本地网络，默认会自动部署 Mock USDT
-- 在测试网/主网，需要设置 `DEPLOY_MOCK_USDT=true` 才会部署
-- Mock USDT 会自动铸造 10 亿 USDT 给部署者
-- Mock USDT 提供 `mint()` 函数，任何人都可以铸造（仅用于测试）
 
 ### 2. addInitialLiquidity.ts - 添加初始流动性
 为 PancakeSwap 添加初始流动性以创建交易对。
@@ -48,7 +41,7 @@ npx hardhat run scripts/deploy.ts --network bsc
 ```bash
 # 设置环境变量
 export TOKEN_ADDRESS=0x...  # MAX Token 地址
-export USDT_ADDRESS=0x...  # USDT 地址（如果使用 Mock USDT，需要设置）
+export USDT_ADDRESS=0x...  # USDT 地址（可选，默认使用配置中的地址）
 export USDT_AMOUNT=100000   # USDT 数量（可选，默认10万）
 export TOKEN_AMOUNT=1000000 # MAX 数量（可选，默认100万）
 

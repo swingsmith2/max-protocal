@@ -37,22 +37,19 @@ contract MAXToken is ERC20, MAXAdmin {
     event InternalContractUpdated(address indexed contractAddr, bool isInternal);
     event InitialMint(address indexed to, uint256 amount);
     
+    // 初始化标志
+    bool private _initialized;
+    
     constructor(
-        address _projectWallet,
-        address _router
+        address _projectWallet
     ) ERC20("MAX Token", "MAX") MAXAdmin(_projectWallet) {
-        router = _router;
-        
-        // 注意：Pair 由外部通过 PancakeSwap Factory 创建
-        // 创建方式：通过添加初始流动性自动创建，或手动调用 Factory.createPair()
-        // Pair 地址通过 initialize 函数设置
-        
         // 设置内部合约白名单
         isInternalContract[address(this)] = true;
     }
     
     // 初始化设置（部署后调用）
     function initialize(
+        address _router,
         address _pair,
         address _referral,
         address _nftContract,
@@ -60,11 +57,16 @@ contract MAXToken is ERC20, MAXAdmin {
         address _stakeContract,
         address _projectWallet
     ) external onlyOwner {
+        require(!_initialized, "MAXToken: already initialized");
+        require(_router != address(0), "MAXToken: zero router address");
         require(_pair != address(0), "MAXToken: zero pair address");
+        require(_referral != address(0), "MAXToken: zero referral address");
         require(_nftContract != address(0), "MAXToken: zero nft contract address");
+        require(_liquidityVault != address(0), "MAXToken: zero liquidity vault address");
+        require(_stakeContract != address(0), "MAXToken: zero stake contract address");
         require(_projectWallet != address(0), "MAXToken: zero project wallet address");
-        require(!_minted, "MAXToken: already initialized");
         
+        router = _router;
         pair = _pair;
         referral = IMAXReferral(_referral);
         nftContract = _nftContract;
@@ -80,6 +82,7 @@ contract MAXToken is ERC20, MAXAdmin {
         
         // 初始铸造代币
         _minted = true;
+        _initialized = true;
         
         // 105万给NFT私募
         uint256 nftAmount = 1_050_000 * 10**18;

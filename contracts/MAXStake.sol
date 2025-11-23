@@ -13,8 +13,8 @@ contract MAXStake is MAXAdmin {
     IMAXToken public token;
     IMAXLiquidityVault public liquidityVault;
     
-    // 初始化标志（用于解决循环依赖）
-    bool private _liquidityVaultInitialized;
+    // 初始化标志
+    bool private _initialized;
     
     // 质押信息
     mapping(address => uint256) public stakedAmount; // 用户质押数量
@@ -38,30 +38,27 @@ contract MAXStake is MAXAdmin {
     event RewardAdded(uint256 amount, string source);
     
     constructor(
-        address _projectWallet,
-        address _token,
-        address _liquidityVault
+        address _projectWallet
     ) MAXAdmin(_projectWallet) {
-        token = IMAXToken(_token);
-        // 如果传入零地址，稍后通过 initializeLiquidityVault 设置
-        if (_liquidityVault != address(0)) {
-            liquidityVault = IMAXLiquidityVault(_liquidityVault);
-            _liquidityVaultInitialized = true;
-        }
     }
     
     /**
-     * @dev 初始化流动性池地址（解决循环依赖）
+     * @dev 初始化设置（部署后调用）
      * 只能调用一次，只能由 owner 调用
+     * @param _token 代币合约地址
      * @param _liquidityVault 流动性池地址
      */
-    function initializeLiquidityVault(address _liquidityVault) external onlyOwner {
-        require(_liquidityVault != address(0), "MAXStake: zero address");
-        require(!_liquidityVaultInitialized, "MAXStake: already initialized");
-        require(address(liquidityVault) == address(0), "MAXStake: already set");
+    function initialize(
+        address _token,
+        address _liquidityVault
+    ) external onlyOwner {
+        require(!_initialized, "MAXStake: already initialized");
+        require(_token != address(0), "MAXStake: zero token address");
+        require(_liquidityVault != address(0), "MAXStake: zero liquidity vault address");
         
+        token = IMAXToken(_token);
         liquidityVault = IMAXLiquidityVault(_liquidityVault);
-        _liquidityVaultInitialized = true;
+        _initialized = true;
     }
     
     // 质押MAX代币

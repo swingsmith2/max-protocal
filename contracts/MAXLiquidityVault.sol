@@ -22,8 +22,8 @@ contract MAXLiquidityVault is MAXAdmin {
     IPancakeRouter public router;
     IPancakePair public pair;
     
-    // 初始化标志（用于解决循环依赖）
-    bool private _stakeContractInitialized;
+    // 初始化标志
+    bool private _initialized;
     
     // 用户LP份额
     mapping(address => uint256) public lpShares; // 用户LP数量
@@ -47,10 +47,33 @@ contract MAXLiquidityVault is MAXAdmin {
     event DailySettled(uint256 drawdownAmount, uint256 miningOutput, uint256 stakeReward, uint256 burnAmount);
     event MiningRewardClaimed(address indexed user, uint256 amount);
     event RewardDistributed(address indexed user, uint256 amount, string rewardType);
-    event StakeContractUpdated(address indexed oldContract, address indexed newContract);
+    event Initialized(
+        address indexed token,
+        address indexed referral,
+        address indexed nftContract,
+        address stakeContract,
+        address usdt,
+        address router,
+        address pair
+    );
     
     constructor(
-        address _projectWallet,
+        address _projectWallet
+    ) MAXAdmin(_projectWallet) {
+    }
+    
+    /**
+     * @dev 初始化设置（部署后调用）
+     * 只能调用一次，只能由 owner 调用
+     * @param _token 代币合约地址
+     * @param _referral 推荐合约地址
+     * @param _nftContract NFT合约地址
+     * @param _stakeContract 质押合约地址
+     * @param _usdt USDT合约地址
+     * @param _router Router合约地址
+     * @param _pair Pair合约地址
+     */
+    function initialize(
         address _token,
         address _referral,
         address _nftContract,
@@ -58,7 +81,16 @@ contract MAXLiquidityVault is MAXAdmin {
         address _usdt,
         address _router,
         address _pair
-    ) MAXAdmin(_projectWallet) {
+    ) external onlyOwner {
+        require(!_initialized, "MAXLiquidityVault: already initialized");
+        require(_token != address(0), "MAXLiquidityVault: zero token address");
+        require(_referral != address(0), "MAXLiquidityVault: zero referral address");
+        require(_nftContract != address(0), "MAXLiquidityVault: zero nft contract address");
+        require(_stakeContract != address(0), "MAXLiquidityVault: zero stake contract address");
+        require(_usdt != address(0), "MAXLiquidityVault: zero usdt address");
+        require(_router != address(0), "MAXLiquidityVault: zero router address");
+        require(_pair != address(0), "MAXLiquidityVault: zero pair address");
+        
         token = IMAXToken(_token);
         referral = IMAXReferral(_referral);
         nftContract = IMAXNFT(_nftContract);
@@ -72,27 +104,9 @@ contract MAXLiquidityVault is MAXAdmin {
         // token 是接口类型，需要先转换为 IERC20 才能使用 forceApprove
         IERC20(address(token)).forceApprove(_router, type(uint256).max);
         
-        // 如果传入零地址，稍后通过 initializeStakeContract 设置
-        if (_stakeContract != address(0)) {
-            stakeContract = _stakeContract;
-            _stakeContractInitialized = true;
-        }
-    }
-    
-    /**
-     * @dev 初始化质押合约地址（解决循环依赖）
-     * 只能调用一次，只能由 owner 调用
-     * @param _stakeContract 质押合约地址
-     */
-    function initializeStakeContract(address _stakeContract) external onlyOwner {
-        require(_stakeContract != address(0), "MAXLiquidityVault: zero address");
-        require(!_stakeContractInitialized, "MAXLiquidityVault: already initialized");
-        require(stakeContract == address(0), "MAXLiquidityVault: already set");
+        _initialized = true;
         
-        address oldContract = stakeContract;
-        stakeContract = _stakeContract;
-        _stakeContractInitialized = true;
-        emit StakeContractUpdated(oldContract, _stakeContract);
+        emit Initialized(_token, _referral, _nftContract, _stakeContract, _usdt, _router, _pair);
     }
     
     // 入金

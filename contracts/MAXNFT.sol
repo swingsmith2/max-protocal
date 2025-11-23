@@ -40,13 +40,26 @@ contract MAXNFT is ERC721Enumerable, MAXAdmin {
     event TokenReleased(address indexed holder, uint256 amount, uint256 epochs);
     event RewardDistributed(address indexed holder, uint256 amount);
     
+    // 初始化标志
+    bool private _initialized;
+    
     constructor(
-        address _projectWallet,
+        address _projectWallet
+    ) ERC721("MAX NFT", "MAXNFT") MAXAdmin(_projectWallet) {
+    }
+    
+    // 初始化设置（部署后调用）
+    function initialize(
         address _token,
         address _usdt
-    ) ERC721("MAX NFT", "MAXNFT") MAXAdmin(_projectWallet) {
+    ) external onlyOwner {
+        require(!_initialized, "MAXNFT: already initialized");
+        require(_token != address(0), "MAXNFT: zero token address");
+        require(_usdt != address(0), "MAXNFT: zero usdt address");
+        
         token = IMAXToken(_token);
         usdt = IERC20(_usdt);
+        _initialized = true;
     }
     
     // 购买NFT
