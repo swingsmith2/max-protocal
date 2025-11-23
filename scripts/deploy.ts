@@ -29,8 +29,8 @@ const BSC_ADDRESSES = {
 
 // 代币分配配置
 const TOKEN_DISTRIBUTION = {
-    NFT_PRIVATE_SALE: ethers.parseEther("1050000"), // 105万给NFT私募
-    PROJECT_WALLET: ethers.parseEther("19950000"), // 1995万给项目方
+    NFT_PRIVATE_SALE_Cnt: ethers.parseEther("1050000"), // 105万给NFT私募
+    PROJECT_WALLET_Cnt: ethers.parseEther("19950000"), // 1995万给项目方
     TOTAL_SUPPLY: ethers.parseEther("21000000"), // 总供应量2100万
 };
 
@@ -211,8 +211,8 @@ async function main() {
     );
     await initTokenTx.wait();
     console.log("   ✅ MAXToken 初始化成功");
-    console.log("   ✅ 已铸造", ethers.formatEther(TOKEN_DISTRIBUTION.NFT_PRIVATE_SALE), "MAX 给 NFT 合约");
-    console.log("   ✅ 已铸造", ethers.formatEther(TOKEN_DISTRIBUTION.PROJECT_WALLET), "MAX 给项目方");
+    console.log("   ✅ 已铸造", ethers.formatEther(TOKEN_DISTRIBUTION.NFT_PRIVATE_SALE_Cnt), "MAX 给 NFT 合约");
+    console.log("   ✅ 已铸造", ethers.formatEther(TOKEN_DISTRIBUTION.PROJECT_WALLET_Cnt), "MAX 给项目方");
 
     // 9. 设置授权调用者
     console.log("\n9️⃣  设置授权调用者...");
@@ -275,15 +275,15 @@ async function main() {
             FACTORY: addresses.FACTORY,
         },
         tokenDistribution: {
-            NFT_PRIVATE_SALE: TOKEN_DISTRIBUTION.NFT_PRIVATE_SALE.toString(),
-            PROJECT_WALLET: TOKEN_DISTRIBUTION.PROJECT_WALLET.toString(),
+            NFT_PRIVATE_SALE: TOKEN_DISTRIBUTION.NFT_PRIVATE_SALE_Cnt.toString(),
+            PROJECT_WALLET: TOKEN_DISTRIBUTION.PROJECT_WALLET_Cnt.toString(),
             TOTAL_SUPPLY: TOKEN_DISTRIBUTION.TOTAL_SUPPLY.toString(),
         },
     };
 
     const fs = require("fs");
     const path = require("path");
-    const deploymentPath = path.join(__dirname, `../deployments/${network.name}-${Date.now()}.json`);
+    const deploymentPath = path.join(__dirname, `../deployments/${network.name}-addresses.json`);
     fs.mkdirSync(path.dirname(deploymentPath), { recursive: true });
     fs.writeFileSync(deploymentPath, JSON.stringify(deploymentInfo, null, 2));
     console.log("\n💾 部署信息已保存到:", deploymentPath);

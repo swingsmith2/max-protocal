@@ -1,9 +1,29 @@
 import hre from "hardhat";
 import * as dotenv from "dotenv";
+import * as fs from "fs";
+import * as path from "path";
 
 const { ethers } = hre;
 
 dotenv.config();
+
+/**
+ * 从部署文件中读取地址
+ * @param networkName 网络名称
+ * @returns 地址对象或 null
+ */
+function loadAddressesFromFile(networkName: string): any {
+    try {
+        const filePath = path.join(__dirname, `../deployments/${networkName}-addresses.json`);
+        if (fs.existsSync(filePath)) {
+            const fileContent = fs.readFileSync(filePath, 'utf8');
+            return JSON.parse(fileContent);
+        }
+    } catch (error) {
+        // 文件不存在或解析失败，返回 null
+    }
+    return null;
+}
 
 // BSC链地址配置
 const BSC_ADDRESSES = {
@@ -42,7 +62,16 @@ async function main() {
     const isLocalnet = networkName === "hardhat" || networkName === "localhost" || chainId === BigInt(1337) || chainId === BigInt(31337);
     const isTestnet = chainId === BigInt(97);
 
-    // 获取网络地址配置
+    // 尝试从部署文件读取地址
+    const deployedAddresses = loadAddressesFromFile(network.name);
+    const addressesFromFile = deployedAddresses ? {
+        MAXToken: deployedAddresses.contracts?.MAXToken,
+        USDT: deployedAddresses.addresses?.USDT,
+        ROUTER: deployedAddresses.addresses?.ROUTER,
+        FACTORY: deployedAddresses.addresses?.FACTORY,
+    } : null;
+
+    // 获取网络地址配置（作为后备）
     let addresses;
     if (isLocalnet) {
         addresses = BSC_ADDRESSES.localnet;
@@ -52,16 +81,25 @@ async function main() {
         addresses = BSC_ADDRESSES.mainnet;
     }
 
-    // 从配置、环境变量或命令行参数获取合约地址（优先级：配置 > 环境变量 > 命令行参数）
-    const tokenAddressFromConfig = addresses.MAXToken && addresses.MAXToken !== ethers.ZeroAddress ? addresses.MAXToken : null;
-    const tokenAddress = tokenAddressFromConfig || process.env.TOKEN_ADDRESS || process.argv[2];
+    // 从文件、配置、环境变量或命令行参数获取合约地址
+    // 优先级：文件 > 配置 > 环境变量 > 命令行参数
+    const tokenAddress = addressesFromFile?.MAXToken ||
+        (addresses.MAXToken && addresses.MAXToken !== ethers.ZeroAddress ? addresses.MAXToken : null) ||
+        process.env.TOKEN_ADDRESS ||
+        process.argv[2];
 
     const usdtAddressFromArg = process.env.USDT_ADDRESS || process.argv[3];
     const usdtAmount = process.env.USDT_AMOUNT || process.argv[4] || "100000"; // 默认10万USDT
-    const tokenAmount = process.env.TOKEN_AMOUNT || process.argv[5] || "1000000"; // 默认100万MAX
+    const tokenAmount = process.env.TOKEN_AMOUNT || process.argv[5] || "10000000"; // 默认100万MAX
 
-    // 获取 USDT 地址（优先级：环境变量/命令行参数 > 配置）
-    const usdtAddress = usdtAddressFromArg || addresses.USDT;
+    // 获取 USDT 地址（优先级：环境变量/命令行参数 > 文件 > 配置）
+    const usdtAddress = usdtAddressFromArg || addressesFromFile?.USDT || addresses.USDT;
+
+    // 获取 Router 地址（优先级：文件 > 配置）
+    const routerAddress = addressesFromFile?.ROUTER || addresses.ROUTER;
+
+    // 获取 Factory 地址（优先级：文件 > 配置）
+    const factoryAddress = addressesFromFile?.FACTORY || addresses.FACTORY;
 
     if (!tokenAddress || tokenAddress === ethers.ZeroAddress) {
         console.error("❌ 错误: 请提供 TOKEN_ADDRESS");
@@ -73,11 +111,33 @@ async function main() {
 
     console.log("📋 配置信息:");
     console.log("  网络:", network.name);
-    console.log("  Token地址:", tokenAddress, tokenAddressFromConfig ? "(来自配置)" : "");
-    console.log("  USDT地址:", usdtAddress, usdtAddressFromArg ? "(自定义)" : "(来自配置)");
-    console.log("  Router地址:", addresses.ROUTER, "(来自配置)");
-    if (addresses.FACTORY) {
-        console.log("  Factory地址:", addresses.FACTORY, "(来自配置)");
+
+    // 显示地址来源
+    let tokenSource = "";
+    if (addressesFromFile?.MAXToken && addressesFromFile.MAXToken === tokenAddress) {
+        tokenSource = "(来自部署文件)";
+    } else if (addresses.MAXToken && addresses.MAXToken === tokenAddress) {
+        tokenSource = "(来自配置)";
+    } else if (process.env.TOKEN_ADDRESS === tokenAddress) {
+        tokenSource = "(来自环境变量)";
+    } else {
+        tokenSource = "(来自命令行参数)";
+    }
+
+    let usdtSource = "";
+    if (usdtAddressFromArg) {
+        usdtSource = "(自定义)";
+    } else if (addressesFromFile?.USDT && addressesFromFile.USDT === usdtAddress) {
+        usdtSource = "(来自部署文件)";
+    } else {
+        usdtSource = "(来自配置)";
+    }
+
+    console.log("  Token地址:", tokenAddress, tokenSource);
+    console.log("  USDT地址:", usdtAddress, usdtSource);
+    console.log("  Router地址:", routerAddress, addressesFromFile?.ROUTER ? "(来自部署文件)" : "(来自配置)");
+    if (factoryAddress) {
+        console.log("  Factory地址:", factoryAddress, addressesFromFile?.FACTORY ? "(来自部署文件)" : "(来自配置)");
     }
     console.log("  USDT数量:", usdtAmount);
     console.log("  MAX数量:", tokenAmount);
@@ -86,7 +146,7 @@ async function main() {
     // 获取合约实例
     const token = await ethers.getContractAt("MAXToken", tokenAddress);
     const usdt = await ethers.getContractAt("IERC20", usdtAddress);
-    const router = await ethers.getContractAt("IPancakeRouter", addresses.ROUTER);
+    const router = await ethers.getContractAt("IPancakeRouter", routerAddress);
 
     // 检查余额
     const usdtBalance = await usdt.balanceOf(deployer.address);
@@ -110,8 +170,44 @@ async function main() {
     const tokenAmountWei = ethers.parseEther(tokenAmount);
 
     if (usdtBalance < usdtAmountWei) {
-        console.error("❌ 错误: USDT余额不足");
-        process.exit(1);
+        // 如果是本地网络，尝试使用 mint 函数增加余额
+        if (isLocalnet) {
+            console.log("⚠️  USDT余额不足，尝试在本地网络自动 mint...");
+            try {
+                // 检查是否是 MockUSDT（有 mint 函数）
+                const usdtContract = await ethers.getContractAt(
+                    ["function mint(address to, uint256 amount) external"],
+                    usdtAddress
+                );
+
+                // 计算需要 mint 的数量（至少是所需数量的 2 倍，确保有足够余额）
+                const mintAmount = usdtAmountWei * BigInt(2);
+                const mintTx = await (usdtContract as any).mint(deployer.address, mintAmount);
+                await mintTx.wait();
+
+                const newBalance = await usdt.balanceOf(deployer.address);
+                console.log("   ✅ 已自动 mint USDT");
+                console.log("   💰 新余额:", ethers.formatUnits(newBalance, usdtDecimals), "USDT");
+
+                if (newBalance < usdtAmountWei) {
+                    console.error("❌ 错误: mint 后 USDT 余额仍然不足");
+                    process.exit(1);
+                }
+            } catch (error: any) {
+                console.error("❌ 错误: USDT余额不足，且无法自动 mint");
+                console.error("   原因:", error.message);
+                console.error("   解决方案:");
+                console.error("   1. 确保运行脚本的账户是部署 MockUSDT 的账户");
+                console.error("   2. 或手动调用 MockUSDT.mint() 给当前账户 mint USDT");
+                console.error("   3. 或从部署账户转账 USDT 到当前账户");
+                process.exit(1);
+            }
+        } else {
+            console.error("❌ 错误: USDT余额不足");
+            console.error("   当前余额:", ethers.formatUnits(usdtBalance, usdtDecimals), "USDT");
+            console.error("   所需余额:", ethers.formatUnits(usdtAmountWei, usdtDecimals), "USDT");
+            process.exit(1);
+        }
     }
 
     if (tokenBalance < tokenAmountWei) {
@@ -121,12 +217,12 @@ async function main() {
 
     // 授权
     console.log("1️⃣  授权 USDT...");
-    const usdtApproveTx = await usdt.approve(addresses.ROUTER, usdtAmountWei);
+    const usdtApproveTx = await usdt.approve(routerAddress, usdtAmountWei);
     await usdtApproveTx.wait();
     console.log("   ✅ USDT 授权成功");
 
     console.log("\n2️⃣  授权 MAX Token...");
-    const tokenApproveTx = await token.approve(addresses.ROUTER, tokenAmountWei);
+    const tokenApproveTx = await token.approve(routerAddress, tokenAmountWei);
     await tokenApproveTx.wait();
     console.log("   ✅ MAX Token 授权成功");
 
@@ -150,18 +246,18 @@ async function main() {
         console.log("   ✅ 流动性添加成功");
         console.log("   交易哈希:", receipt?.hash);
 
-        // 获取Pair地址（优先使用配置中的 FACTORY，否则从 Router 获取）
-        const factoryAddress = addresses.FACTORY || await router.factory();
+        // 获取Pair地址（优先使用文件/配置中的 FACTORY，否则从 Router 获取）
+        const finalFactoryAddress = factoryAddress || await router.factory();
         const factory = await ethers.getContractAt(
             ["function getPair(address tokenA, address tokenB) external view returns (address pair)"],
-            factoryAddress
+            finalFactoryAddress
         );
         const pairAddress = await factory.getPair(usdtAddress, tokenAddress);
         console.log("   Pair地址:", pairAddress);
 
         console.log("\n✅ 初始流动性添加完成！");
-        console.log("\n📌 请更新 MAXToken 的 pair 地址:");
-        console.log(`   await token.initialize("${pairAddress}", ...)`);
+        console.log("\n📌 注意：如果 MAXToken 尚未初始化，请运行部署脚本的初始化步骤");
+        console.log("   或手动调用 token.initialize() 设置 pair 地址");
     } catch (error: any) {
         console.error("❌ 添加流动性失败:", error.message);
         if (error.data) {
