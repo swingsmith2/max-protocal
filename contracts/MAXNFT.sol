@@ -35,10 +35,14 @@ contract MAXNFT is ERC721Enumerable, MAXAdmin {
     // 待分配的代币池（来自滑点和入金）
     uint256 public pendingTokenReward;
     
+    // 授权调用者（允许调用 distributeReward）
+    mapping(address => bool) public authorizedCaller;
+    
     // 事件
     event NFTMinted(address indexed to, uint256 indexed tokenId, uint256 amount);
     event TokenReleased(address indexed holder, uint256 amount, uint256 epochs);
     event RewardDistributed(address indexed holder, uint256 amount);
+    event AuthorizedCallerUpdated(address indexed caller, bool authorized);
     
     // 初始化标志
     bool private _initialized;
@@ -59,7 +63,14 @@ contract MAXNFT is ERC721Enumerable, MAXAdmin {
         
         token = IMAXToken(_token);
         usdt = IERC20(_usdt);
+        authorizedCaller[owner] = true; // owner 默认授权
         _initialized = true;
+    }
+    
+    // 设置授权调用者
+    function setAuthorizedCaller(address caller, bool authorized) external onlyOwner {
+        authorizedCaller[caller] = authorized;
+        emit AuthorizedCallerUpdated(caller, authorized);
     }
     
     // 购买NFT
@@ -132,7 +143,12 @@ contract MAXNFT is ERC721Enumerable, MAXAdmin {
     
     // 分配奖励（来自滑点和入金）
     function distributeReward(uint256 amount) external {
-        require(msg.sender == address(token) || msg.sender == owner, "MAXNFT: unauthorized");
+        require(
+            msg.sender == address(token) || 
+            msg.sender == owner || 
+            authorizedCaller[msg.sender],
+            "MAXNFT: unauthorized"
+        );
         
         // 按NFT持有数量加权分配
         uint256 totalNFTs = totalSupply();

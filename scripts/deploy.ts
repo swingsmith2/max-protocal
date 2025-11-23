@@ -219,6 +219,10 @@ async function main() {
     const authTx1 = await referral.setAuthorizedCaller(vaultAddress, true);
     await authTx1.wait();
     console.log("   ✅ 已授权 MAXLiquidityVault 调用 MAXReferral");
+    
+    const authTx2 = await nft.setAuthorizedCaller(vaultAddress, true);
+    await authTx2.wait();
+    console.log("   ✅ 已授权 MAXLiquidityVault 调用 MAXNFT");
 
     // 11. 部署 MAXExplorerView
     console.log("\n1️⃣1️⃣  部署 MAXExplorerView...");
