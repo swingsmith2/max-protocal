@@ -92,9 +92,12 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             const nftPrice = await maxNFT.PRICE();
             const nftAmount = 1;
             const totalPrice = nftPrice * BigInt(nftAmount);
-            
-            // 给用户1一些 USDT
-            await usdt.transfer(user1.address, totalPrice * BigInt(10)); // 给10倍，方便后续测试
+
+            //先mint给deployer 100000000 USDT
+            await usdt.connect(deployer).mint(deployer.address, ethers.parseUnits("100000000", 6));
+            await usdt.connect(deployer).transfer(user1.address, ethers.parseUnits("10000000", 6));
+            await usdt.connect(deployer).transfer(user2.address, ethers.parseUnits("1000000", 6));
+            await usdt.connect(deployer).transfer(user3.address, ethers.parseUnits("100000", 6));
             
             // 授权
             await usdt.connect(user1).approve(nftAddress, totalPrice);
@@ -125,15 +128,15 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             const bindAmount = await maxToken.BIND_AMOUNT();
             
             // 给用户1一些MAX代币
-            const tokenAmount = ethers.parseEther("1000");
+            const tokenAmount = ethers.parseEther("10000");
             await maxToken.transfer(user1.address, tokenAmount);
             
             // 给用户2一些MAX代币
             await maxToken.transfer(user2.address, tokenAmount);
             
-            // 用户1转账0.001 MAX给用户2，建立推荐关系
-            // 注意：需要先绑定关系，这里我们直接调用referral合约
-            await maxReferral.connect(user1).bind(user2.address, user1.address);
+            // 用户1转账0.001 MAX给用户2，建立推荐关系（MAXToken 内部会触发 bind）
+            const bindTx = await maxToken.connect(user1).transfer(user2.address, bindAmount);
+            await bindTx.wait();
             
             // 验证推荐关系
             const parent = await maxReferral.parent(user1.address);
@@ -142,21 +145,22 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             console.log("   ✅ 用户2成功推荐用户1");
         });
         
-        it("用户3推荐用户2（形成三级推荐链）", async function () {
-            await maxToken.transfer(user3.address, ethers.parseEther("1000"));
-            await maxReferral.connect(user2).bind(user3.address, user2.address);
-            
-            const parent2 = await maxReferral.parent(user2.address);
-            expect(parent2).to.equal(user3.address);
-            
-            console.log("   ✅ 用户3成功推荐用户2");
-            console.log("   📊 推荐链: 用户3 -> 用户2 -> 用户1");
+        it("用户2推荐用户3(形成三级推荐链)", async function () {
+            // 通过转账0.001 MAX建立推荐关系
+            const bindAmount = await maxToken.BIND_AMOUNT();
+            // 用户2转账0.001 MAX给用户3，建立推荐关系（MAXToken 内部会触发 bind）
+            const bindTx = await maxToken.connect(user2).transfer(user3.address, bindAmount);
+            await bindTx.wait();
+
+            // 验证推荐关系
+            const parent = await maxReferral.parent(user3.address);
+            expect(parent).to.equal(user2.address);
         });
     });
     
     describe("场景3: 用户质押 MAX 代币", function () {
         it("用户1质押 1000 MAX", async function () {
-            const stakeAmount = ethers.parseEther("1000");
+            const stakeAmount = ethers.parseEther("10000");
             
             // 授权
             await maxToken.connect(user1).approve(stakeAddress, stakeAmount);
@@ -186,16 +190,16 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             
             // 确保用户1有足够的USDT
             const user1USDTBalance = await usdt.balanceOf(user1.address);
-            if (user1USDTBalance < depositAmount) {
-                // 如果是MockUSDT，可以mint
-                try {
-                    const mintAmount = depositAmount * BigInt(2);
-                    await (usdt as any).mint(user1.address, mintAmount);
-                } catch (e) {
-                    // 如果不是MockUSDT，从deployer转账
-                    await usdt.transfer(user1.address, depositAmount);
-                }
-            }
+            // if (user1USDTBalance < depositAmount) {
+            //     // 如果是MockUSDT，可以mint
+            //     try {
+            //         const mintAmount = depositAmount * BigInt(2);
+            //         await (usdt as any).mint(user1.address, mintAmount);
+            //     } catch (e) {
+            //         // 如果不是MockUSDT，从deployer转账
+            //         await usdt.transfer(user1.address, depositAmount);
+            //     }
+            // }
             
             // 授权
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
@@ -218,20 +222,58 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             console.log("   ✅ 用户1成功入金", ethers.formatUnits(depositAmount, 6), "USDT");
             console.log("   💰 获得LP份额:", ethers.formatEther(lpSharesAfter));
             
+
+            //增加user2入金10000 USDT
+            const depositAmount2 = ethers.parseUnits("10000", 6); // 10000 USDT (6位小数)
+
+            // 确保用户1有足够的USDT
+            const user2USDTBalance = await usdt.balanceOf(user2.address);
+            // if (user2USDTBalance < depositAmount2) {
+            //     // 如果是MockUSDT，可以mint
+            //     try {
+            //         const mintAmount = depositAmount2 * BigInt(2);
+            //         await (usdt as any).mint(user2.address, mintAmount);
+            //     } catch (e) {
+            //         // 如果不是MockUSDT，从deployer转账
+            //         await usdt.transfer(user2.address, depositAmount2);
+            //     }
+            // }
+
+            // 授权
+            await usdt.connect(user2).approve(vaultAddress, depositAmount2);
+
+            // 入金前余额
+            const usdtBalanceBefore2 = await usdt.balanceOf(user2.address);
+            const lpSharesBefore2 = await maxLiquidityVault.lpShares(user2.address);
+
+            // 入金
+            const tx2 = await maxLiquidityVault.connect(user2).deposit(depositAmount);
+            const receipt2 = await tx2.wait();
+
+            // 验证
+            const usdtBalanceAfter2 = await usdt.balanceOf(user2.address);
+            const lpSharesAfter2 = await maxLiquidityVault.lpShares(user2.address);
+
+            expect(usdtBalanceAfter2).to.be.lessThan(usdtBalanceBefore2);
+            expect(lpSharesAfter2).to.be.greaterThan(lpSharesBefore2);
+
+            console.log("   ✅ 用户2成功入金", ethers.formatUnits(depositAmount, 6), "USDT");
+            console.log("   💰 获得LP份额:", ethers.formatEther(lpSharesAfter2));
+
             // 检查推荐奖励
-            const user2Performance = await maxReferral.personalPerformance(user2.address);
-            console.log("   📊 用户2（推荐人）业绩:", ethers.formatUnits(user2Performance, 6), "USDT");
+            const user1Performance = await maxReferral.personalPerformance(user1.address);
+            console.log("   📊 用户1（推荐人）业绩:", ethers.formatUnits(user1Performance, 6), "USDT");
         });
     });
     
     describe("场景5: 用户卖出 MAX 代币（触发滑点分配）", function () {
         it("用户1卖出 100 MAX", async function () {
-            const sellAmount = ethers.parseEther("100");
+            const sellAmount = ethers.parseEther("10000");
             
             // 确保用户1有足够的MAX代币
             const user1Balance = await maxToken.balanceOf(user1.address);
             if (user1Balance < sellAmount) {
-                await maxToken.transfer(user1.address, sellAmount);
+                await maxToken.connect(deployer).transfer(user1.address, sellAmount);
             }
             
             // 授权
@@ -293,8 +335,8 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
     describe("场景6: 用户领取质押奖励", function () {
         it("用户1领取质押奖励", async function () {
             // 先添加一些奖励到质押池
-            const rewardAmount = ethers.parseEther("100");
-            await maxToken.transfer(stakeAddress, rewardAmount);
+            const rewardAmount = ethers.parseEther("10000");
+            await maxToken.connect(deployer).transfer(stakeAddress, rewardAmount);
             await maxStake.addReward(rewardAmount, "TEST_REWARD");
             
             // 领取前余额
