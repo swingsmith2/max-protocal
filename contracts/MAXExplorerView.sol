@@ -117,9 +117,9 @@ contract MAXExplorerView {
         return referral.getMinTeamPerformance(user);
     }
     
-    // 查询团队业绩
-    function getTeamPerformance(address user) external view returns (uint256 left, uint256 right) {
-        return (referral.leftTeamPerformance(user), referral.rightTeamPerformance(user));
+    // 查询团队业绩（返回小区业绩和大区业绩，单位：USDT，6位小数）
+    function getTeamPerformance(address user) external view returns (uint256 min, uint256 max) {
+        return (referral.getMinTeamPerformance(user), referral.getMaxTeamPerformance(user));
     }
 }
 

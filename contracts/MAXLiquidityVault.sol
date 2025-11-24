@@ -154,7 +154,7 @@ contract MAXLiquidityVault is MAXAdmin {
             _distributeLevelReward(levelReward);
         }
         
-        // 更新业绩（按100%计算）
+        // 更新业绩（按100%计算，amountUSDT 为6位小数）
         referral.addPerformance(msg.sender, amountUSDT);
         
         // 触发NFT释放（如果用户持有NFT）
@@ -402,7 +402,7 @@ contract MAXLiquidityVault is MAXAdmin {
             }
         }
         
-        // 更新业绩（按LP占比扣除）
+        // 更新业绩（按LP占比扣除，performanceToDeduct 为6位小数）
         uint256 performanceToDeduct = (amountUSDT * 2 * totalLPShares) / (totalLPShares + lpAmount);
         if (performanceToDeduct > 0) {
             referral.subtractPerformance(msg.sender, performanceToDeduct);

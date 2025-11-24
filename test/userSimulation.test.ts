@@ -387,6 +387,8 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             console.log("   LP份额:", ethers.formatEther(await maxLiquidityVault.lpShares(user1.address)));
             console.log("   推荐人:", await maxReferral.parent(user1.address));
             console.log("   个人业绩:", ethers.formatUnits(await maxReferral.personalPerformance(user1.address), 6), "USDT");
+            console.log("   小区业绩:", ethers.formatUnits(await maxReferral.getMinTeamPerformance(user1.address), 6), "USDT");
+            console.log("   大区业绩:", ethers.formatUnits(await maxReferral.getMaxTeamPerformance(user1.address), 6), "USDT");
             console.log("   用户等级:", await maxReferral.userLevel(user1.address));
         });
     });

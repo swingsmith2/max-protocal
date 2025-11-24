@@ -55,7 +55,8 @@ contract MAXNFT is ERC721Enumerable, MAXAdmin {
     // 初始化设置（部署后调用）
     function initialize(
         address _token,
-        address _usdt
+        address _usdt,
+        address[] calldata _authorizedCallers
     ) external onlyOwner {
         require(!_initialized, "MAXNFT: already initialized");
         require(_token != address(0), "MAXNFT: zero token address");
@@ -64,6 +65,13 @@ contract MAXNFT is ERC721Enumerable, MAXAdmin {
         token = IMAXToken(_token);
         usdt = IERC20(_usdt);
         authorizedCaller[owner] = true; // owner 默认授权
+        
+        // 设置授权调用者
+        for (uint i = 0; i < _authorizedCallers.length; i++) {
+            require(_authorizedCallers[i] != address(0), "MAXNFT: zero address");
+            authorizedCaller[_authorizedCallers[i]] = true;
+        }
+        
         _initialized = true;
     }
     

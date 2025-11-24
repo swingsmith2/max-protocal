@@ -169,20 +169,29 @@ async function main() {
         throw new Error("Pair 地址为零，无法初始化合约");
     }
     
-    // 7.1 初始化 MAXNFT
-    console.log("   7.1 初始化 MAXNFT...");
-    const initNFTTx = await nft.initialize(tokenAddress, usdtAddress);
+    // 7.1 初始化 MAXReferral（设置授权调用者：MAXToken 和 MAXLiquidityVault）
+    console.log("   7.1 初始化 MAXReferral...");
+    const initReferralTx = await referral.initialize([tokenAddress, vaultAddress]);
+    await initReferralTx.wait();
+    console.log("   ✅ MAXReferral 初始化成功");
+    console.log("   ✅ 已授权 MAXToken 调用 MAXReferral.bind");
+    console.log("   ✅ 已授权 MAXLiquidityVault 调用 MAXReferral");
+
+    // 7.2 初始化 MAXNFT（设置授权调用者：MAXLiquidityVault）
+    console.log("   7.2 初始化 MAXNFT...");
+    const initNFTTx = await nft.initialize(tokenAddress, usdtAddress, [vaultAddress]);
     await initNFTTx.wait();
     console.log("   ✅ MAXNFT 初始化成功");
+    console.log("   ✅ 已授权 MAXLiquidityVault 调用 MAXNFT");
     
-    // 7.2 初始化 MAXStake
-    console.log("   7.2 初始化 MAXStake...");
+    // 7.3 初始化 MAXStake
+    console.log("   7.3 初始化 MAXStake...");
     const initStakeTx = await stake.initialize(tokenAddress, vaultAddress);
     await initStakeTx.wait();
     console.log("   ✅ MAXStake 初始化成功");
     
-    // 7.3 初始化 MAXLiquidityVault
-    console.log("   7.3 初始化 MAXLiquidityVault...");
+    // 7.4 初始化 MAXLiquidityVault
+    console.log("   7.4 初始化 MAXLiquidityVault...");
     const initVaultTx = await vault.initialize(
         tokenAddress,
         referralAddress,
@@ -195,8 +204,8 @@ async function main() {
     await initVaultTx.wait();
     console.log("   ✅ MAXLiquidityVault 初始化成功");
 
-    // 7.4 初始化 MAXToken（包含初始铸造）
-    console.log("   7.4 初始化 MAXToken（包含初始铸造）...");
+    // 7.5 初始化 MAXToken（包含初始铸造）
+    console.log("   7.5 初始化 MAXToken（包含初始铸造）...");
     console.log("       - 设置合约地址");
     console.log("       - 铸造105万给NFT合约");
     console.log("       - 铸造1995万给项目方");
@@ -213,16 +222,6 @@ async function main() {
     console.log("   ✅ MAXToken 初始化成功");
     console.log("   ✅ 已铸造", ethers.formatEther(TOKEN_DISTRIBUTION.NFT_PRIVATE_SALE_Cnt), "MAX 给 NFT 合约");
     console.log("   ✅ 已铸造", ethers.formatEther(TOKEN_DISTRIBUTION.PROJECT_WALLET_Cnt), "MAX 给项目方");
-
-    // 9. 设置授权调用者
-    console.log("\n9️⃣  设置授权调用者...");
-    const authTx1 = await referral.setAuthorizedCaller(vaultAddress, true);
-    await authTx1.wait();
-    console.log("   ✅ 已授权 MAXLiquidityVault 调用 MAXReferral");
-    
-    const authTx2 = await nft.setAuthorizedCaller(vaultAddress, true);
-    await authTx2.wait();
-    console.log("   ✅ 已授权 MAXLiquidityVault 调用 MAXNFT");
 
     // 11. 部署 MAXExplorerView
     console.log("\n1️⃣1️⃣  部署 MAXExplorerView...");
