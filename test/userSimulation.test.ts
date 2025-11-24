@@ -337,7 +337,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             // 先添加一些奖励到质押池
             const rewardAmount = ethers.parseEther("10000");
             await maxToken.connect(deployer).transfer(stakeAddress, rewardAmount);
-            await maxStake.addReward(rewardAmount, "TEST_REWARD");
+            await maxStake.connect(deployer).addReward(rewardAmount, "TEST_REWARD");
             
             // 领取前余额
             const balanceBefore = await maxToken.balanceOf(user1.address);
