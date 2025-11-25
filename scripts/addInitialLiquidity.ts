@@ -231,7 +231,7 @@ async function main() {
     const deadline = Math.floor(Date.now() / 1000) + 60 * 20; // 20分钟后过期
 
     try {
-        const addLiquidityTx = await router.addLiquidity(
+        const addLiquidityTx = await (router as any).connect(deployer).addLiquidity(
             usdtAddress,
             tokenAddress,
             usdtAmountWei,
@@ -255,6 +255,11 @@ async function main() {
         const pairAddress = await factory.getPair(usdtAddress, tokenAddress);
         console.log("   Pair地址:", pairAddress);
 
+        //现在的储备量
+        const pair = await ethers.getContractAt("IPancakePair", pairAddress);
+        const { reserve0, reserve1 } = await pair.getReserves();
+        console.log("   USDT储备量:", ethers.formatUnits(reserve0, usdtDecimals));
+        console.log("   MAX储备量:", ethers.formatEther(reserve1));
         console.log("\n✅ 初始流动性添加完成！");
         console.log("\n📌 注意：如果 MAXToken 尚未初始化，请运行部署脚本的初始化步骤");
         console.log("   或手动调用 token.initialize() 设置 pair 地址");
