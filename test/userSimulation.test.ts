@@ -318,7 +318,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
                 
                 await maxToken.connect(user1).approve(routerAddress, sellAmount);
                 
-                const swapTx = await router.connect(user1).swapExactTokensForTokens(
+                const swapTx = await (router as any).connect(user1).swapExactTokensForTokensSupportingFeeOnTransferTokens(
                     sellAmount,
                     amountsOut[1] * BigInt(90) / BigInt(100), // 10%滑点容忍
                     path,

@@ -192,7 +192,7 @@ contract MAXLiquidityVault is MAXAdmin {
             uint256 tokenBalanceBefore = token.balanceOf(address(this));
             
             // 购买MAX
-            router.swapExactTokensForTokens(
+            router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
                 usdtForSwap,
                 0,
                 path,
@@ -256,17 +256,21 @@ contract MAXLiquidityVault is MAXAdmin {
         path[0] = address(usdt);
         path[1] = address(token);
         
-        uint256[] memory amounts = router.swapExactTokensForTokens(
+        uint256 tokenBalanceBefore = token.balanceOf(address(this));
+        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
             amount,
             0,
             path,
             address(this),
             block.timestamp + 300
         );
+        uint256 tokenBalanceAfter = token.balanceOf(address(this));
+        uint256 received = tokenBalanceAfter - tokenBalanceBefore;
         
-        // 转账到NFT合约并分配
-        token.transfer(address(nftContract), amounts[1]);
-        nftContract.distributeReward(amounts[1]);
+        if (received > 0) {
+            token.transfer(address(nftContract), received);
+            nftContract.distributeReward(received);
+        }
     }
     
     // 买币打黑洞
@@ -275,16 +279,20 @@ contract MAXLiquidityVault is MAXAdmin {
         path[0] = address(usdt);
         path[1] = address(token);
         
-        uint256[] memory amounts = router.swapExactTokensForTokens(
+        uint256 tokenBalanceBefore = token.balanceOf(address(this));
+        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
             amount,
             0,
             path,
             address(this),
             block.timestamp + 300
         );
+        uint256 tokenBalanceAfter = token.balanceOf(address(this));
+        uint256 received = tokenBalanceAfter - tokenBalanceBefore;
         
-        // 销毁
-        token.burn(amounts[1]);
+        if (received > 0) {
+            token.burn(received);
+        }
     }
     
     // 直推奖励
@@ -301,7 +309,14 @@ contract MAXLiquidityVault is MAXAdmin {
         path[0] = address(usdt);
         path[1] = address(token);
         
-        uint256[] memory amounts = router.swapExactTokensForTokens(
+        uint256 expectedReward = 0;
+        try router.getAmountsOut(amount, path) returns (uint256[] memory amountsOut) {
+            if (amountsOut.length > 1) {
+                expectedReward = amountsOut[1];
+            }
+        } catch {}
+        
+        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
             amount,
             0,
             path,
@@ -309,7 +324,7 @@ contract MAXLiquidityVault is MAXAdmin {
             block.timestamp + 300
         );
         
-        emit RewardDistributed(parent, amounts[1], "DIRECT");
+        emit RewardDistributed(parent, expectedReward, "DIRECT");
     }
     
     // 间推奖励
@@ -331,7 +346,14 @@ contract MAXLiquidityVault is MAXAdmin {
         path[0] = address(usdt);
         path[1] = address(token);
         
-        uint256[] memory amounts = router.swapExactTokensForTokens(
+        uint256 expectedReward = 0;
+        try router.getAmountsOut(amount, path) returns (uint256[] memory amountsOut) {
+            if (amountsOut.length > 1) {
+                expectedReward = amountsOut[1];
+            }
+        } catch {}
+        
+        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
             amount,
             0,
             path,
@@ -339,7 +361,7 @@ contract MAXLiquidityVault is MAXAdmin {
             block.timestamp + 300
         );
         
-        emit RewardDistributed(grandParent, amounts[1], "INDIRECT");
+        emit RewardDistributed(grandParent, expectedReward, "INDIRECT");
     }
     
     // 等级奖励
@@ -379,7 +401,7 @@ contract MAXLiquidityVault is MAXAdmin {
                     }
                     
                     if (usdtAmount > 0) {
-                        router.swapExactTokensForTokens(
+                        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
                             usdtAmount,
                             0,
                             path,
@@ -503,14 +525,19 @@ contract MAXLiquidityVault is MAXAdmin {
                     path[1] = address(token);
                     uint256 usdtForBurn = amountUSDT * 15 / 30;
                     if (usdtForBurn > 0 && usdt.balanceOf(address(this)) >= usdtForBurn) {
-                        uint256[] memory amounts = router.swapExactTokensForTokens(
+                        uint256 tokenBalanceBefore = token.balanceOf(address(this));
+                        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
                             usdtForBurn,
                             0,
                             path,
                             address(this),
                             block.timestamp + 300
                         );
-                        token.burn(amounts[1]);
+                        uint256 tokenBalanceAfter = token.balanceOf(address(this));
+                        uint256 received = tokenBalanceAfter - tokenBalanceBefore;
+                        if (received > 0) {
+                            token.burn(received);
+                        }
                     }
                 }
             }
@@ -531,16 +558,19 @@ contract MAXLiquidityVault is MAXAdmin {
             path[1] = address(token);
             uint256 usdtForStake = stakeReward;
             if (usdt.balanceOf(address(this)) >= usdtForStake) {
-                uint256[] memory amounts = router.swapExactTokensForTokens(
+                uint256 tokenBalanceBefore = token.balanceOf(address(this));
+                router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
                     usdtForStake,
                     0,
                     path,
                     address(this),
                     block.timestamp + 300
                 );
-                if (stakeContract != address(0)) {
-                    token.transfer(stakeContract, amounts[1]);
-                    IMAXStake(stakeContract).addReward(amounts[1], "DAILY_DRAWDOWN");
+                uint256 tokenBalanceAfter = token.balanceOf(address(this));
+                uint256 received = tokenBalanceAfter - tokenBalanceBefore;
+                if (received > 0 && stakeContract != address(0)) {
+                    token.transfer(stakeContract, received);
+                    IMAXStake(stakeContract).addReward(received, "DAILY_DRAWDOWN");
                 }
             }
         }
@@ -566,7 +596,14 @@ contract MAXLiquidityVault is MAXAdmin {
             }
             
             if (usdtAmount > 0) {
-                uint256[] memory amounts = router.swapExactTokensForTokens(
+                uint256 expectedReward = 0;
+                try router.getAmountsOut(usdtAmount, path) returns (uint256[] memory amountsOut) {
+                    if (amountsOut.length > 1) {
+                        expectedReward = amountsOut[1];
+                    }
+                } catch {}
+                
+                router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
                     usdtAmount,
                     0,
                     path,
@@ -574,7 +611,7 @@ contract MAXLiquidityVault is MAXAdmin {
                     block.timestamp + 300
                 );
                 
-                emit MiningRewardClaimed(msg.sender, amounts[1]);
+                emit MiningRewardClaimed(msg.sender, expectedReward);
             }
         }
         
