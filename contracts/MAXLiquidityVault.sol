@@ -165,31 +165,73 @@ contract MAXLiquidityVault is MAXAdmin {
     
     // 添加流动性
     function _addLiquidity(uint256 usdtAmount, address user) internal {
+        uint256 usdtForLiquidity = usdtAmount / 2;
+        uint256 usdtForSwap = usdtAmount / 2;
+        
+        // 检查合约USDT余额是否足够
+        uint256 contractUSDTBalance = usdt.balanceOf(address(this));
+        require(contractUSDTBalance >= usdtForSwap, "MAXLiquidityVault: insufficient USDT for swap");
+        
         // 计算需要购买的MAX数量（通过路由获取）
         address[] memory path = new address[](2);
         path[0] = address(usdt);
         path[1] = address(token);
         
-        uint256[] memory amounts = router.getAmountsOut(usdtAmount / 2, path);
-        uint256 tokenAmount = amounts[1];
+        // 检查池子是否有流动性
+        (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
+        bool hasLiquidity = reserve0 > 0 || reserve1 > 0;
         
-        // 购买MAX
-        router.swapExactTokensForTokens(
-            usdtAmount / 2,
-            0,
-            path,
-            address(this),
-            block.timestamp + 300
-        );
+        uint256 actualTokenAmount;
         
-        // 添加流动性
+        if (hasLiquidity) {
+            // 如果池子有流动性，先swap购买MAX
+            uint256[] memory amounts = router.getAmountsOut(usdtForSwap, path);
+            uint256 expectedTokenAmount = amounts[1];
+            
+            // 记录swap前的MAX余额
+            uint256 tokenBalanceBefore = token.balanceOf(address(this));
+            
+            // 购买MAX
+            router.swapExactTokensForTokens(
+                usdtForSwap,
+                0,
+                path,
+                address(this),
+                block.timestamp + 300
+            );
+            
+            // 获取swap后实际的MAX余额
+            uint256 tokenBalanceAfter = token.balanceOf(address(this));
+            actualTokenAmount = tokenBalanceAfter - tokenBalanceBefore;
+            
+            require(actualTokenAmount > 0, "MAXLiquidityVault: swap returned zero tokens");
+        } else {
+            // 如果池子没有流动性，无法通过swap购买MAX
+            // 这种情况下，应该先通过部署脚本添加初始流动性
+            revert("MAXLiquidityVault: no liquidity in pool, please add initial liquidity first");
+        }
+        
+        // 检查合约USDT余额是否足够添加流动性（swap后余额应该还剩 usdtForLiquidity）
+        contractUSDTBalance = usdt.balanceOf(address(this));
+        require(contractUSDTBalance >= usdtForLiquidity, "MAXLiquidityVault: insufficient USDT for liquidity");
+        
+        // 检查合约MAX余额是否足够（应该等于或大于 actualTokenAmount）
+        uint256 contractTokenBalance = token.balanceOf(address(this));
+        require(contractTokenBalance >= actualTokenAmount, "MAXLiquidityVault: insufficient token for liquidity");
+        
+        // 确保 router 有足够的授权（虽然已经无限授权，但再次确认）
+        // 注意：这里不需要再次授权，因为在 initialize 中已经授权了
+        
+        // 添加流动性（使用实际得到的MAX数量）
+        // 注意：router.addLiquidity 会从合约地址转账 USDT 和 MAX 到 pair
+        // 所以需要确保合约有足够的余额和授权
         (uint256 amountA, uint256 amountB, uint256 liquidity) = router.addLiquidity(
             address(usdt),
             address(token),
-            usdtAmount / 2,
-            tokenAmount,
-            0,
-            0,
+            usdtForLiquidity,
+            actualTokenAmount,
+            0, // 允许任何数量的 USDT（因为我们已经检查了余额）
+            0, // 允许任何数量的 MAX（因为我们已经检查了余额）
             address(this),
             block.timestamp + 300
         );
@@ -204,7 +246,7 @@ contract MAXLiquidityVault is MAXAdmin {
             isUserWithLP[user] = true;
         }
         
-        emit LPAdded(usdtAmount / 2, tokenAmount, liquidity);
+        emit LPAdded(usdtAmount / 2, actualTokenAmount, liquidity);
     }
     
     // 分配NFT奖励

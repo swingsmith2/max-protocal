@@ -72,7 +72,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
         maxStake = await ethers.getContractAt("MAXStake", stakeAddress);
         maxLiquidityVault = await ethers.getContractAt("MAXLiquidityVault", vaultAddress);
         maxReferral = await ethers.getContractAt("MAXReferral", referralAddress);
-        usdt = await ethers.getContractAt("IERC20", usdtAddress);
+        usdt = await ethers.getContractAt("MockUSDT", usdtAddress);
         router = await ethers.getContractAt("IPancakeRouter", routerAddress);
         
         // 获取 Pair 实例
@@ -123,7 +123,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
     });
     
     describe("场景2: 建立推荐关系", function () {
-        it("用户2推荐用户1", async function () {
+        it("用户1推荐用户2", async function () {
             // 通过转账0.001 MAX建立推荐关系
             const bindAmount = await maxToken.BIND_AMOUNT();
             
@@ -139,10 +139,10 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             await bindTx.wait();
             
             // 验证推荐关系
-            const parent = await maxReferral.parent(user1.address);
-            expect(parent).to.equal(user2.address);
+            const parent = await maxReferral.parent(user2.address);
+            expect(parent).to.equal(user1.address);
             
-            console.log("   ✅ 用户2成功推荐用户1");
+            console.log("   ✅ 用户1成功推荐用户2");
         });
         
         it("用户2推荐用户3(形成三级推荐链)", async function () {
@@ -168,7 +168,13 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             // 质押前余额
             const balanceBefore = await maxToken.balanceOf(user1.address);
             const stakedBefore = await maxStake.stakedAmount(user1.address);
-            
+
+            // 确保用户1有足够的MAX代币
+            const user1Balance = await maxToken.balanceOf(user1.address);
+            if (user1Balance < stakeAmount) {
+                await maxToken.connect(deployer).transfer(user1.address, stakeAmount);
+            }
+
             // 质押
             const tx = await maxStake.connect(user1).stake(stakeAmount);
             await tx.wait();
@@ -190,16 +196,16 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             
             // 确保用户1有足够的USDT
             const user1USDTBalance = await usdt.balanceOf(user1.address);
-            // if (user1USDTBalance < depositAmount) {
-            //     // 如果是MockUSDT，可以mint
-            //     try {
-            //         const mintAmount = depositAmount * BigInt(2);
-            //         await (usdt as any).mint(user1.address, mintAmount);
-            //     } catch (e) {
-            //         // 如果不是MockUSDT，从deployer转账
-            //         await usdt.transfer(user1.address, depositAmount);
-            //     }
-            // }
+            if (user1USDTBalance < depositAmount) {
+                // 如果是MockUSDT，可以mint
+                try {
+                    const mintAmount = depositAmount * BigInt(2);
+                    await (usdt as any).connect(deployer).mint(user1.address, mintAmount);
+                } catch (e) {
+                    // 如果不是MockUSDT，从deployer转账
+                    await usdt.connect(deployer).transfer(user1.address, depositAmount);
+                }
+            }
             
             // 授权
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
@@ -228,16 +234,16 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
 
             // 确保用户1有足够的USDT
             const user2USDTBalance = await usdt.balanceOf(user2.address);
-            // if (user2USDTBalance < depositAmount2) {
-            //     // 如果是MockUSDT，可以mint
-            //     try {
-            //         const mintAmount = depositAmount2 * BigInt(2);
-            //         await (usdt as any).mint(user2.address, mintAmount);
-            //     } catch (e) {
-            //         // 如果不是MockUSDT，从deployer转账
-            //         await usdt.transfer(user2.address, depositAmount2);
-            //     }
-            // }
+            if (user2USDTBalance < depositAmount2) {
+                // 如果是MockUSDT，可以mint
+                try {
+                    const mintAmount = depositAmount2 * BigInt(2);
+                    await (usdt as any).connect(deployer).mint(user2.address, mintAmount);
+                } catch (e) {
+                    // 如果不是MockUSDT，从deployer转账
+                    await usdt.connect(deployer).transfer(user2.address, depositAmount2);
+                }
+            }
 
             // 授权
             await usdt.connect(user2).approve(vaultAddress, depositAmount2);
@@ -247,7 +253,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             const lpSharesBefore2 = await maxLiquidityVault.lpShares(user2.address);
 
             // 入金
-            const tx2 = await maxLiquidityVault.connect(user2).deposit(depositAmount);
+            const tx2 = await maxLiquidityVault.connect(user2).deposit(depositAmount2);
             const receipt2 = await tx2.wait();
 
             // 验证
@@ -257,7 +263,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             expect(usdtBalanceAfter2).to.be.lessThan(usdtBalanceBefore2);
             expect(lpSharesAfter2).to.be.greaterThan(lpSharesBefore2);
 
-            console.log("   ✅ 用户2成功入金", ethers.formatUnits(depositAmount, 6), "USDT");
+            console.log("   ✅ 用户2成功入金", ethers.formatUnits(depositAmount2, 6), "USDT");
             console.log("   💰 获得LP份额:", ethers.formatEther(lpSharesAfter2));
 
             // 检查推荐奖励

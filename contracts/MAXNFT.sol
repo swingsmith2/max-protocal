@@ -15,7 +15,7 @@ contract MAXNFT is ERC721Enumerable, MAXAdmin {
     IERC20 public usdt;
     
     uint256 public constant MAX_SUPPLY = 210; // 210张NFT
-    uint256 public constant PRICE = 1000e18; // 1000 USDT
+    uint256 public constant PRICE = 1000e6; // 1000 USDT
     uint256 public constant RELEASE_PER_NFT = 5000e18; // 每张NFT 5000枚MAX代币
     uint256 public constant RELEASE_MONTHS = 10; // 10个月释放完
     uint256 public constant RELEASE_INTERVAL = 30 days; // 每30天释放一次

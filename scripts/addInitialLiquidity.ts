@@ -145,7 +145,7 @@ async function main() {
 
     // 获取合约实例
     const token = await ethers.getContractAt("MAXToken", tokenAddress);
-    const usdt = await ethers.getContractAt("IERC20", usdtAddress);
+    const usdt = await ethers.getContractAt("MockUSDT", usdtAddress);
     const router = await ethers.getContractAt("IPancakeRouter", routerAddress);
 
     // 检查余额
