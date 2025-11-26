@@ -37,6 +37,7 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
     // 等级奖励累积
     mapping(uint8 => uint256) public levelAccRewardPerShare;
     mapping(uint8 => uint256) public levelTotalShares;
+    mapping(uint8 => uint256) public levelPendingReward;
     mapping(address => uint256) public pendingLevelReward;
     mapping(address => uint256) public userLevelRewardDebt;
     mapping(address => uint8) public userCurrentLevel;
@@ -129,6 +130,15 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
         return minAmount;
     }
     
+    function _releasePendingLevelReward(uint8 level) internal {
+        if (level == 0) return;
+        uint256 pending = levelPendingReward[level];
+        if (pending > 0 && levelTotalShares[level] > 0) {
+            levelAccRewardPerShare[level] += (pending * ACC_PRECISION) / levelTotalShares[level];
+            levelPendingReward[level] = 0;
+        }
+    }
+    
     function _settleUserLevelReward(address user) internal {
         uint8 level = userCurrentLevel[user];
         if (level == 0) {
@@ -165,6 +175,7 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
         
         if (newLevel != 0) {
             levelTotalShares[newLevel] += lp;
+            _releasePendingLevelReward(newLevel);
             userLevelRewardDebt[user] = (lp * levelAccRewardPerShare[newLevel]) / ACC_PRECISION;
         } else {
             userLevelRewardDebt[user] = 0;
@@ -322,6 +333,7 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
         
         if (userLevelSnapshot != 0) {
             levelTotalShares[userLevelSnapshot] += liquidity;
+            _releasePendingLevelReward(userLevelSnapshot);
             userLevelRewardDebt[user] = (lpShares[user] * levelAccRewardPerShare[userLevelSnapshot]) / ACC_PRECISION;
         } else {
             userLevelRewardDebt[user] = 0;
@@ -416,9 +428,11 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
             allocated += levelReward;
             
             if (levelTotalShares[level] == 0) {
-                usdt.safeTransfer(projectWallet, levelReward);
+                levelPendingReward[level] += levelReward;
             } else {
-                levelAccRewardPerShare[level] += (levelReward * ACC_PRECISION) / levelTotalShares[level];
+                uint256 totalReward = levelReward + levelPendingReward[level];
+                levelAccRewardPerShare[level] += (totalReward * ACC_PRECISION) / levelTotalShares[level];
+                levelPendingReward[level] = 0;
             }
         }
         
@@ -470,6 +484,7 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
             } else {
                 levelTotalShares[userLevelSnapshot] = 0;
             }
+            _releasePendingLevelReward(userLevelSnapshot);
             userLevelRewardDebt[msg.sender] = (lpShares[msg.sender] * levelAccRewardPerShare[userLevelSnapshot]) / ACC_PRECISION;
         } else {
             userLevelRewardDebt[msg.sender] = 0;
