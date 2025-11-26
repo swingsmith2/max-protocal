@@ -53,13 +53,18 @@ contract MAXReferral is MAXAdmin {
     }
     
     // 初始化设置（部署后调用）
-    function initialize(address[] calldata _authorizedCallers) external onlyOwner {
+    function initialize(address[] calldata _authorizedCallers, address _levelChangeHook) external onlyOwner {
         require(!_initialized, "MAXReferral: already initialized");
         
         // 设置授权调用者
         for (uint i = 0; i < _authorizedCallers.length; i++) {
             require(_authorizedCallers[i] != address(0), "MAXReferral: zero address");
             authorizedCaller[_authorizedCallers[i]] = true;
+        }
+        
+        if (_levelChangeHook != address(0)) {
+            levelChangeHook = _levelChangeHook;
+            emit LevelChangeHookUpdated(_levelChangeHook);
         }
         
         _initialized = true;

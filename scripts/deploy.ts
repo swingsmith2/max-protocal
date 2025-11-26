@@ -171,7 +171,7 @@ async function main() {
     
     // 7.1 初始化 MAXReferral（设置授权调用者：MAXToken 和 MAXLiquidityVault）
     console.log("   7.1 初始化 MAXReferral...");
-    const initReferralTx = await referral.initialize([tokenAddress, vaultAddress]);
+    const initReferralTx = await referral.initialize([tokenAddress, vaultAddress],vaultAddress);
     await initReferralTx.wait();
     console.log("   ✅ MAXReferral 初始化成功");
     console.log("   ✅ 已授权 MAXToken 调用 MAXReferral.bind");
