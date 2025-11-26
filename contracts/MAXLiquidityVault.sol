@@ -453,16 +453,12 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
         uint8 userLevelSnapshot = userCurrentLevel[msg.sender];
         
         // 移除流动性
-        address token0 = pair.token0();
-        bool usdtIsToken0 = token0 == address(usdt);
-        
-        uint256 minAmount = (lpAmount * (BPS_DENOMINATOR - SLIPPAGE_BPS)) / BPS_DENOMINATOR;
         (uint256 amountUSDT, uint256 amountToken) = router.removeLiquidity(
             address(usdt),
             address(token),
             lpAmount,
-            usdtIsToken0 ? minAmount : 0,
-            usdtIsToken0 ? 0 : minAmount,
+            0,
+            0,
             address(this),
             block.timestamp + 300
         );

@@ -449,6 +449,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
     
     describe("场景8: 用户移除流动性", function () {
         it("用户1移除部分流动性", async function () {
+            //
             const lpShares = await maxLiquidityVault.lpShares(user1.address);
             
             if (lpShares > 0) {
