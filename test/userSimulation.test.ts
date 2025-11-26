@@ -87,12 +87,12 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
         console.log("");
 
         //给各测试用户转USDT和MAX
-        await usdt.connect(deployer).mint(user1.address, ethers.parseUnits("1000000", 6));
-        await usdt.connect(deployer).mint(user2.address, ethers.parseUnits("1000000", 6));
-        await usdt.connect(deployer).mint(user3.address, ethers.parseUnits("1000000", 6));
-        await maxToken.connect(deployer).transfer(user1.address, ethers.parseEther("1000000"));
-        await maxToken.connect(deployer).transfer(user2.address, ethers.parseEther("1000000"));
-        await maxToken.connect(deployer).transfer(user3.address, ethers.parseEther("1000000"));
+        await usdt.connect(deployer).mint(user1.address, ethers.parseUnits("100000", 6));
+        await usdt.connect(deployer).mint(user2.address, ethers.parseUnits("100000", 6));
+        await usdt.connect(deployer).mint(user3.address, ethers.parseUnits("100000", 6));
+        await maxToken.connect(deployer).transfer(user1.address, ethers.parseEther("100000"));
+        await maxToken.connect(deployer).transfer(user2.address, ethers.parseEther("100000"));
+        await maxToken.connect(deployer).transfer(user3.address, ethers.parseEther("100000"));
     });
     
     describe("场景1: 用户购买 NFT", function () {
