@@ -454,7 +454,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             
             if (lpShares > 0) {
                 // 移除50%的流动性
-                const removeAmount = lpShares / BigInt(2);
+                const removeAmount = lpShares;
                 
                 // 移除前余额
                 const usdtBalanceBefore = await usdt.balanceOf(user1.address);
