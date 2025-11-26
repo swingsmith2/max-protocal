@@ -343,8 +343,17 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             const deadline = Math.floor(Date.now() / 1000) + 60 * 20;
             
             try {
+                // 检查 Pair 储备量
+                const reserves = await pair.getReserves();
+                const token0 = await pair.token0();
+                const usdtIsToken0 = token0.toLowerCase() === usdtAddress.toLowerCase();
+                const maxReserve = usdtIsToken0 ? reserves[1] : reserves[0];
+                const usdtReserve = usdtIsToken0 ? reserves[0] : reserves[1];
+                console.log("   📊 卖出前 Pair 状态: MAX=", ethers.formatEther(maxReserve), "USDT=", ethers.formatUnits(usdtReserve, 6));
+
                 // 尝试通过swap卖出
                 const path = [tokenAddress, usdtAddress];
+                console.log("   📊 getAmountsOut 参数: sellAmount=", ethers.formatEther(sellAmount), "path=", path);
                 const amountsOut = await router.getAmountsOut(sellAmount, path);
                 
                 await maxToken.connect(user1).approve(routerAddress, sellAmount);
