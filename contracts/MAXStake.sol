@@ -4,10 +4,11 @@ pragma solidity ^0.8.20;
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "./MAXAdmin.sol";
+import "./security/MAXReentrancyGuard.sol";
 import "./interfaces/IMAXToken.sol";
 import "./interfaces/IMAXLiquidityVault.sol";
 
-contract MAXStake is MAXAdmin {
+contract MAXStake is MAXAdmin, MAXReentrancyGuard {
     using SafeERC20 for IERC20;
     
     IMAXToken public token;
@@ -62,7 +63,7 @@ contract MAXStake is MAXAdmin {
     }
     
     // 质押MAX代币
-    function stake(uint256 amount) external {
+    function stake(uint256 amount) external nonReentrant {
         require(amount > 0, "MAXStake: amount must be greater than 0");
         
         // 更新奖励
@@ -96,7 +97,7 @@ contract MAXStake is MAXAdmin {
     }
     
     // 取回质押
-    function unstake(uint256 amount) external {
+    function unstake(uint256 amount) external nonReentrant {
         require(stakedAmount[msg.sender] >= amount, "MAXStake: insufficient staked");
         
         // 更新奖励
@@ -116,7 +117,7 @@ contract MAXStake is MAXAdmin {
     }
     
     // 领取奖励
-    function claim() external {
+    function claim() external nonReentrant {
         _updateReward(msg.sender);
         
         uint256 reward = pendingReward[msg.sender];
@@ -128,7 +129,7 @@ contract MAXStake is MAXAdmin {
     }
     
     // 领取并加仓质押
-    function claimAndStake() external {
+    function claimAndStake() external nonReentrant {
         _updateReward(msg.sender);
         
         uint256 reward = pendingReward[msg.sender];

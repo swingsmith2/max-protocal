@@ -2,6 +2,7 @@
 pragma solidity ^0.8.20;
 
 import "./MAXAdmin.sol";
+import "./interfaces/ILevelChangeHook.sol";
 
 contract MAXReferral is MAXAdmin {
     // 绑定关系
@@ -42,8 +43,10 @@ contract MAXReferral is MAXAdmin {
     event LevelUpgraded(address indexed user, Level oldLevel, Level newLevel);
     event Initialized(address[] authorizedCallers);
     event AuthorizedCallerUpdated(address indexed caller, bool authorized);
+    event LevelChangeHookUpdated(address indexed hook);
     
     bool private _initialized;
+    address public levelChangeHook;
     
     constructor(address _projectWallet) MAXAdmin(_projectWallet) {
         authorizedCaller[owner] = true;
@@ -67,6 +70,17 @@ contract MAXReferral is MAXAdmin {
     function setAuthorizedCaller(address caller, bool authorized) external onlyOwner {
         authorizedCaller[caller] = authorized;
         emit AuthorizedCallerUpdated(caller, authorized);
+    }
+    
+    function setLevelChangeHook(address hook) external onlyOwner {
+        levelChangeHook = hook;
+        emit LevelChangeHookUpdated(hook);
+    }
+    
+    function _notifyLevelChange(address user, Level oldLevel, Level newLevel) internal {
+        if (levelChangeHook != address(0) && oldLevel != newLevel) {
+            try ILevelChangeHook(levelChangeHook).onLevelChange(user, uint8(oldLevel), uint8(newLevel)) {} catch {}
+        }
     }
     
     // 绑定关系（通过代币转账触发，首次转账0.001个币即绑定）
@@ -223,6 +237,7 @@ contract MAXReferral is MAXAdmin {
             Level oldLevel = currentLevel;
             userLevel[user] = newLevel;
             emit LevelUpgraded(user, oldLevel, newLevel);
+            _notifyLevelChange(user, oldLevel, newLevel);
         }
     }
     
@@ -245,6 +260,7 @@ contract MAXReferral is MAXAdmin {
             Level oldLevel = currentLevel;
             userLevel[user] = newLevel;
             emit LevelUpgraded(user, oldLevel, newLevel);
+            _notifyLevelChange(user, oldLevel, newLevel);
         }
     }
     

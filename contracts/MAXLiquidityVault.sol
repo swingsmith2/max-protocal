@@ -4,31 +4,16 @@ pragma solidity ^0.8.20;
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "./MAXAdmin.sol";
+import "./security/MAXReentrancyGuard.sol";
 import "./interfaces/IMAXToken.sol";
 import "./interfaces/IMAXReferral.sol";
 import "./interfaces/IMAXNFT.sol";
 import "./interfaces/IMAXStake.sol";
 import "./interfaces/IPancakeRouter.sol";
 import "./interfaces/IPancakePair.sol";
+import "./interfaces/ILevelChangeHook.sol";
 
-abstract contract MAXReentrancyGuard {
-    uint256 private constant _NOT_ENTERED = 1;
-    uint256 private constant _ENTERED = 2;
-    uint256 private _status;
-    
-    constructor() {
-        _status = _NOT_ENTERED;
-    }
-    
-    modifier nonReentrant() {
-        require(_status != _ENTERED, "ReentrancyGuard: reentrant call");
-        _status = _ENTERED;
-        _;
-        _status = _NOT_ENTERED;
-    }
-}
-
-contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard {
+contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
     using SafeERC20 for IERC20;
     
     IMAXToken public token;
@@ -48,6 +33,13 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard {
     address[] public usersWithLP; // 有LP的用户列表
     mapping(address => bool) public isUserWithLP; // 是否在有LP用户列表中
     mapping(address => uint256) public lastMiningClaimedAt; // 最近一次领取挖矿收益的时间戳
+    
+    // 等级奖励累积
+    mapping(uint8 => uint256) public levelAccRewardPerShare;
+    mapping(uint8 => uint256) public levelTotalShares;
+    mapping(address => uint256) public pendingLevelReward;
+    mapping(address => uint256) public userLevelRewardDebt;
+    mapping(address => uint8) public userCurrentLevel;
     
     // 挖矿相关
     uint256 public dailyDrawdownRate = 300; // 每日抽底池比例，基础10000，300表示3%
@@ -79,15 +71,22 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard {
     uint256 private constant SLIPPAGE_BPS = 1500; // 15%
     uint256 private constant BPS_DENOMINATOR = 10_000;
     uint256 private constant MAX_LEVEL_REWARD_USERS = 200;
+    uint256 private constant ACC_PRECISION = 1e18;
     bytes32 private constant ACTION_DEPOSIT = keccak256("DEPOSIT");
     bytes32 private constant ACTION_ADD_LP = keccak256("ADD_LP");
     bytes32 private constant ACTION_REMOVE_LP = keccak256("REMOVE_LP");
     bytes32 private constant ACTION_CLAIM_MINING = keccak256("CLAIM_MINING");
+    bytes32 private constant ACTION_CLAIM_LEVEL = keccak256("CLAIM_LEVEL");
     bytes32 private constant ACTION_SETTLE_DAILY = keccak256("SETTLE_DAILY");
     
     constructor(
         address _projectWallet
     ) MAXAdmin(_projectWallet) {
+    }
+    
+    function onLevelChange(address user, uint8 oldLevel, uint8 newLevel) external override {
+        require(msg.sender == address(referral), "MAXLiquidityVault: unauthorized hook");
+        _handleLevelChange(user, oldLevel, newLevel);
     }
 
     function _getMinAmountOut(uint256 amountIn, address[] memory path) internal view returns (uint256) {
@@ -128,6 +127,56 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard {
             block.timestamp + 300
         );
         return minAmount;
+    }
+    
+    function _settleUserLevelReward(address user) internal {
+        uint8 level = userCurrentLevel[user];
+        if (level == 0) {
+            userLevelRewardDebt[user] = 0;
+            return;
+        }
+        
+        uint256 lp = lpShares[user];
+        if (lp == 0) {
+            userLevelRewardDebt[user] = 0;
+            return;
+        }
+        
+        uint256 acc = levelAccRewardPerShare[level];
+        uint256 accumulated = (lp * acc) / ACC_PRECISION;
+        uint256 debt = userLevelRewardDebt[user];
+        if (accumulated >= debt) {
+            pendingLevelReward[user] += accumulated - debt;
+        }
+        userLevelRewardDebt[user] = accumulated;
+    }
+    
+    function _handleLevelChange(address user, uint8 oldLevel, uint8 newLevel) internal {
+        if (oldLevel == newLevel) return;
+        
+        _settleUserLevelReward(user);
+        uint256 lp = lpShares[user];
+        
+        if (oldLevel != 0 && levelTotalShares[oldLevel] >= lp) {
+            levelTotalShares[oldLevel] -= lp;
+        }
+        
+        userCurrentLevel[user] = newLevel;
+        
+        if (newLevel != 0) {
+            levelTotalShares[newLevel] += lp;
+            userLevelRewardDebt[user] = (lp * levelAccRewardPerShare[newLevel]) / ACC_PRECISION;
+        } else {
+            userLevelRewardDebt[user] = 0;
+        }
+    }
+    
+    function _syncUserLevel(address user) internal {
+        uint8 actualLevel = uint8(referral.userLevel(user));
+        uint8 recorded = userCurrentLevel[user];
+        if (actualLevel != recorded) {
+            _handleLevelChange(user, recorded, actualLevel);
+        }
     }
     
     /**
@@ -237,6 +286,10 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard {
         uint256 usdtForLiquidity = usdtAmount / 2;
         uint256 usdtForSwap = usdtAmount - usdtForLiquidity;
         
+        _syncUserLevel(user);
+        _settleUserLevelReward(user);
+        uint8 userLevelSnapshot = userCurrentLevel[user];
+        
         uint256 contractUSDTBalance = usdt.balanceOf(address(this));
         require(contractUSDTBalance >= usdtAmount, "MAXLiquidityVault: insufficient USDT for LP");
         
@@ -266,6 +319,13 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard {
         // 记录用户LP份额
         lpShares[user] += liquidity;
         totalLPShares += liquidity;
+        
+        if (userLevelSnapshot != 0) {
+            levelTotalShares[userLevelSnapshot] += liquidity;
+            userLevelRewardDebt[user] = (lpShares[user] * levelAccRewardPerShare[userLevelSnapshot]) / ACC_PRECISION;
+        } else {
+            userLevelRewardDebt[user] = 0;
+        }
         
         // 添加到用户列表
         if (!isUserWithLP[user] && liquidity > 0) {
@@ -347,67 +407,35 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard {
     
     // 等级奖励
     function _distributeLevelReward(uint256 totalAmount) internal {
-        // 统计各等级人数
-        uint256[6] memory levelCounts; // NONE, M1-M5
-        address[] memory allUsers = _getAllUsersWithLP();
-        require(allUsers.length <= MAX_LEVEL_REWARD_USERS, "MAXLiquidityVault: too many LP users");
-        
-        for (uint256 i = 0; i < allUsers.length; i++) {
-            IMAXReferral.Level level = referral.userLevel(allUsers[i]);
-            if (level != IMAXReferral.Level.NONE) {
-                levelCounts[uint256(level)]++;
-            }
-        }
-        
-        // 分配各等级奖励
         uint256[6] memory levelRates = [uint256(0), 6, 5, 4, 3, 2]; // M1-M5对应6%,5%,4%,3%,2%
-        uint256 distributed = 0;
+        uint256 allocated;
         
-        for (uint256 level = 1; level <= 5; level++) {
-            if (levelCounts[level] == 0) continue;
-            
+        for (uint8 level = 1; level <= 5; level++) {
             uint256 levelReward = totalAmount * levelRates[level] / 100;
-            uint256 rewardPerUser = levelReward / levelCounts[level];
+            if (levelReward == 0) continue;
+            allocated += levelReward;
             
-            // 分配给该等级所有用户
-            for (uint256 i = 0; i < allUsers.length; i++) {
-                if (uint256(referral.userLevel(allUsers[i])) == level) {
-                    // 购买MAX给用户
-                    address[] memory path = new address[](2);
-                    path[0] = address(usdt);
-                    path[1] = address(token);
-                    
-                    uint256 usdtAmount = rewardPerUser;
-                    if (usdt.balanceOf(address(this)) < usdtAmount) {
-                        usdtAmount = usdt.balanceOf(address(this));
-                    }
-                    
-                    if (usdtAmount > 0) {
-                        _swapToAddress(path, usdtAmount, allUsers[i]);
-                        
-                        emit RewardDistributed(allUsers[i], 0, "LEVEL");
-                        distributed += usdtAmount;
-                    }
-                }
+            if (levelTotalShares[level] == 0) {
+                usdt.safeTransfer(projectWallet, levelReward);
+            } else {
+                levelAccRewardPerShare[level] += (levelReward * ACC_PRECISION) / levelTotalShares[level];
             }
         }
         
-        // 剩余转到项目方
-        if (distributed < totalAmount) {
-            uint256 remaining = totalAmount - distributed;
+        if (allocated < totalAmount) {
+            uint256 remaining = totalAmount - allocated;
             usdt.safeTransfer(projectWallet, remaining);
         }
-    }
-    
-    // 获取所有有LP的用户
-    function _getAllUsersWithLP() internal view returns (address[] memory) {
-        return usersWithLP;
     }
     
     // 移除LP
     function removeLP(uint256 lpAmount) external nonReentrant {
         require(lpShares[msg.sender] >= lpAmount, "MAXLiquidityVault: insufficient LP");
         uint256 totalSharesBefore = totalLPShares;
+        
+        _syncUserLevel(msg.sender);
+        _settleUserLevelReward(msg.sender);
+        uint8 userLevelSnapshot = userCurrentLevel[msg.sender];
         
         // 移除流动性
         address token0 = pair.token0();
@@ -434,6 +462,18 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard {
         lpShares[msg.sender] -= lpAmount;
         totalLPShares -= lpAmount;
         uint256 remainingShares = totalLPShares;
+        
+        if (userLevelSnapshot != 0) {
+            uint256 totalForLevel = levelTotalShares[userLevelSnapshot];
+            if (totalForLevel >= lpAmount) {
+                levelTotalShares[userLevelSnapshot] = totalForLevel - lpAmount;
+            } else {
+                levelTotalShares[userLevelSnapshot] = 0;
+            }
+            userLevelRewardDebt[msg.sender] = (lpShares[msg.sender] * levelAccRewardPerShare[userLevelSnapshot]) / ACC_PRECISION;
+        } else {
+            userLevelRewardDebt[msg.sender] = 0;
+        }
         
         // 如果LP为0，从列表中移除
         if (lpShares[msg.sender] == 0 && isUserWithLP[msg.sender]) {
@@ -576,6 +616,24 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard {
         
         // 触发NFT释放（如果用户持有NFT）
         try nftContract.triggerRelease(msg.sender) {} catch {}
+    }
+    
+    function claimLevelReward() external nonReentrant {
+        _syncUserLevel(msg.sender);
+        _settleUserLevelReward(msg.sender);
+        
+        uint256 pendingReward = pendingLevelReward[msg.sender];
+        require(pendingReward > 0, "MAXLiquidityVault: no level reward");
+        require(usdt.balanceOf(address(this)) >= pendingReward, "MAXLiquidityVault: insufficient reward balance");
+        
+        pendingLevelReward[msg.sender] = 0;
+        address[] memory path = new address[](2);
+        path[0] = address(usdt);
+        path[1] = address(token);
+        
+        uint256 amountOut = _swapToAddress(path, pendingReward, msg.sender);
+        emit RewardDistributed(msg.sender, amountOut, "LEVEL");
+        emit ActionTimestamp(ACTION_CLAIM_LEVEL, msg.sender, block.timestamp);
     }
     
     // 设置每日抽底池比例
