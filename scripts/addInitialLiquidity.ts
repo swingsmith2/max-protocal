@@ -89,8 +89,8 @@ async function main() {
         process.argv[2];
 
     const usdtAddressFromArg = process.env.USDT_ADDRESS || process.argv[3];
-    const usdtAmount = process.env.USDT_AMOUNT || process.argv[4] || "100000"; // 默认10万USDT
-    const tokenAmount = process.env.TOKEN_AMOUNT || process.argv[5] || "1000000"; // 默认100万MAX
+    const usdtAmount = process.env.USDT_AMOUNT || process.argv[4] || "1000000"; // 默认10万USDT
+    const tokenAmount = process.env.TOKEN_AMOUNT || process.argv[5] || "10000000"; // 默认100万MAX
 
     // 获取 USDT 地址（优先级：环境变量/命令行参数 > 文件 > 配置）
     const usdtAddress = usdtAddressFromArg || addressesFromFile?.USDT || addresses.USDT;

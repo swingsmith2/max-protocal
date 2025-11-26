@@ -104,7 +104,7 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
         uint256 balanceBefore = outToken.balanceOf(address(this));
         uint256 minAmount = _getMinAmountOut(amountIn, path);
         
-        router.swapExactTokensForTokens(
+        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
             amountIn,
             minAmount,
             path,
@@ -120,7 +120,7 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
     
     function _swapToAddress(address[] memory path, uint256 amountIn, address recipient) internal returns (uint256) {
         uint256 minAmount = _getMinAmountOut(amountIn, path);
-        router.swapExactTokensForTokens(
+        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
             amountIn,
             minAmount,
             path,
