@@ -203,6 +203,24 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
     
     describe("场景4: 用户入金（添加流动性）", function () {
         it("用户1入金 10000 USDT", async function () {
+            // 调试：检查流动性池状态
+            const reserves = await pair.getReserves();
+            const token0 = await pair.token0();
+            const usdtIsToken0 = token0.toLowerCase() === usdtAddress.toLowerCase();
+            const usdtReserve = usdtIsToken0 ? reserves[0] : reserves[1];
+            const maxReserve = usdtIsToken0 ? reserves[1] : reserves[0];
+            console.log("📊 Pair储备量: USDT=", ethers.formatUnits(usdtReserve, 6), "MAX=", ethers.formatEther(maxReserve));
+
+            // 测试 getAmountsOut
+            const testPath = [usdtAddress, tokenAddress];
+            const testAmount = ethers.parseUnits("100", 6);
+            try {
+                const amounts = await router.getAmountsOut(testAmount, testPath);
+                console.log("📊 getAmountsOut 测试: 100 USDT ->", ethers.formatEther(amounts[1]), "MAX");
+            } catch (e: any) {
+                console.log("❌ getAmountsOut 失败:", e.message);
+            }
+
             const depositAmount = ethers.parseUnits("10000", 6); // 10000 USDT (6位小数)
             
             // 确保用户1有足够的USDT

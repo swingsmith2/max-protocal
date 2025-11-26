@@ -104,7 +104,8 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
         uint256 balanceBefore = outToken.balanceOf(address(this));
         uint256 minAmount = _getMinAmountOut(amountIn, path);
         
-        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
+        // 使用标准 swap（合约内部调用，USDT 没有转账手续费）
+        uint256[] memory amounts = router.swapExactTokensForTokens(
             amountIn,
             minAmount,
             path,
@@ -119,15 +120,15 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
     }
     
     function _swapToAddress(address[] memory path, uint256 amountIn, address recipient) internal returns (uint256) {
-        uint256 minAmount = _getMinAmountOut(amountIn, path);
-        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
-            amountIn,
-            minAmount,
-            path,
-            recipient,
-            block.timestamp + 300
-        );
-        return minAmount;
+        // 先 swap 到 Vault（因为 MAXToken 只允许内部合约从 Pair 买入）
+        // 然后再 transfer 给目标地址
+        uint256 received = _swapToSelf(path, amountIn);
+        
+        // 转账给目标地址
+        IERC20 outToken = IERC20(path[path.length - 1]);
+        outToken.safeTransfer(recipient, received);
+        
+        return received;
     }
     
     function _releasePendingLevelReward(uint8 level) internal {
