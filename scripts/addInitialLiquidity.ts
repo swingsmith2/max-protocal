@@ -236,8 +236,8 @@ async function main() {
             tokenAddress,
             usdtAmountWei,
             tokenAmountWei,
-            (usdtAmountWei * BigInt(95)) / BigInt(100), // 5% 滑点容忍
-            (tokenAmountWei * BigInt(95)) / BigInt(100), // 5% 滑点容忍
+            (usdtAmountWei * BigInt(80)) / BigInt(100), // 20% 滑点容忍
+            (tokenAmountWei * BigInt(80)) / BigInt(100), // 20% 滑点容忍
             deployer.address,
             deadline
         );
@@ -258,8 +258,13 @@ async function main() {
         //现在的储备量
         const pair = await ethers.getContractAt("IPancakePair", pairAddress);
         const { reserve0, reserve1 } = await pair.getReserves();
-        console.log("   USDT储备量:", ethers.formatUnits(reserve0, usdtDecimals));
-        console.log("   MAX储备量:", ethers.formatEther(reserve1));
+        const token0 = await pair.token0();
+        const token1 = await pair.token1();
+        const usdtIsToken0 = token0.toLowerCase() === usdtAddress.toLowerCase();
+        const usdtReserve = usdtIsToken0 ? reserve0 : reserve1;
+        const maxReserve = usdtIsToken0 ? reserve1 : reserve0;
+        console.log("   USDT储备量:", ethers.formatUnits(usdtReserve, usdtDecimals));
+        console.log("   MAX储备量:", ethers.formatEther(maxReserve));
         console.log("\n✅ 初始流动性添加完成！");
         console.log("\n📌 注意：如果 MAXToken 尚未初始化，请运行部署脚本的初始化步骤");
         console.log("   或手动调用 token.initialize() 设置 pair 地址");

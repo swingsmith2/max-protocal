@@ -224,6 +224,9 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             // 入金前余额
             const usdtBalanceBefore = await usdt.balanceOf(user1.address);
             const lpSharesBefore = await maxLiquidityVault.lpShares(user1.address);
+            console.log("user1 usdtBalanceBefore", usdtBalanceBefore);
+            console.log("user1 MaxBalanceBefore", await maxToken.balanceOf(user1.address));
+            console.log("user1 lpSharesBefore", lpSharesBefore);
             
             // 入金
             const tx = await maxLiquidityVault.connect(user1).deposit(depositAmount);
@@ -232,6 +235,9 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             // 验证
             const usdtBalanceAfter = await usdt.balanceOf(user1.address);
             const lpSharesAfter = await maxLiquidityVault.lpShares(user1.address);
+            console.log("user1 usdtBalanceAfter", usdtBalanceAfter);
+            console.log("user1 MaxBalanceAfter", await maxToken.balanceOf(user1.address));
+            console.log("user1 lpSharesAfter", lpSharesAfter);
             
             expect(usdtBalanceAfter).to.be.lessThan(usdtBalanceBefore);
             expect(lpSharesAfter).to.be.greaterThan(lpSharesBefore);
@@ -267,6 +273,9 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             if (usdtBalanceBefore2 < depositAmount2) {
                 await usdt.connect(deployer).mint(user2.address, depositAmount2 * BigInt(2));
             }
+            console.log("user2 usdtBalanceBefore2", usdtBalanceBefore2);
+            console.log("user2 MaxBalanceBefore2", await maxToken.balanceOf(user2.address));
+            console.log("user2 lpSharesBefore2", lpSharesBefore2);
 
             // 入金
             const tx2 = await maxLiquidityVault.connect(user2).deposit(depositAmount2);
@@ -281,6 +290,10 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
 
             console.log("   ✅ 用户2成功入金", ethers.formatUnits(depositAmount2, 6), "USDT");
             console.log("   💰 获得LP份额:", ethers.formatEther(lpSharesAfter2));
+
+            console.log("user2 usdtBalanceAfter2", usdtBalanceAfter2);
+            console.log("user2 MaxBalanceAfter2", await maxToken.balanceOf(user2.address));
+            console.log("user2 lpSharesAfter2", lpSharesAfter2);
 
             // 检查推荐奖励
             const user1Performance = await maxReferral.personalPerformance(user1.address);

@@ -11,7 +11,24 @@ import "./interfaces/IMAXStake.sol";
 import "./interfaces/IPancakeRouter.sol";
 import "./interfaces/IPancakePair.sol";
 
-contract MAXLiquidityVault is MAXAdmin {
+abstract contract MAXReentrancyGuard {
+    uint256 private constant _NOT_ENTERED = 1;
+    uint256 private constant _ENTERED = 2;
+    uint256 private _status;
+    
+    constructor() {
+        _status = _NOT_ENTERED;
+    }
+    
+    modifier nonReentrant() {
+        require(_status != _ENTERED, "ReentrancyGuard: reentrant call");
+        _status = _ENTERED;
+        _;
+        _status = _NOT_ENTERED;
+    }
+}
+
+contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard {
     using SafeERC20 for IERC20;
     
     IMAXToken public token;
@@ -30,6 +47,7 @@ contract MAXLiquidityVault is MAXAdmin {
     uint256 public totalLPShares; // 总LP数量
     address[] public usersWithLP; // 有LP的用户列表
     mapping(address => bool) public isUserWithLP; // 是否在有LP用户列表中
+    mapping(address => uint256) public lastMiningClaimedAt; // 最近一次领取挖矿收益的时间戳
     
     // 挖矿相关
     uint256 public dailyDrawdownRate = 300; // 每日抽底池比例，基础10000，300表示3%
@@ -56,10 +74,60 @@ contract MAXLiquidityVault is MAXAdmin {
         address router,
         address pair
     );
+    event ActionTimestamp(bytes32 indexed action, address indexed user, uint256 timestamp);
+    
+    uint256 private constant SLIPPAGE_BPS = 1500; // 15%
+    uint256 private constant BPS_DENOMINATOR = 10_000;
+    uint256 private constant MAX_LEVEL_REWARD_USERS = 200;
+    bytes32 private constant ACTION_DEPOSIT = keccak256("DEPOSIT");
+    bytes32 private constant ACTION_ADD_LP = keccak256("ADD_LP");
+    bytes32 private constant ACTION_REMOVE_LP = keccak256("REMOVE_LP");
+    bytes32 private constant ACTION_CLAIM_MINING = keccak256("CLAIM_MINING");
+    bytes32 private constant ACTION_SETTLE_DAILY = keccak256("SETTLE_DAILY");
     
     constructor(
         address _projectWallet
     ) MAXAdmin(_projectWallet) {
+    }
+
+    function _getMinAmountOut(uint256 amountIn, address[] memory path) internal view returns (uint256) {
+        require(amountIn > 0, "MAXLiquidityVault: zero input amount");
+        require(path.length == 2, "MAXLiquidityVault: invalid path");
+        uint256[] memory amounts = router.getAmountsOut(amountIn, path);
+        uint256 expected = amounts[1];
+        require(expected > 0, "MAXLiquidityVault: zero quote");
+        return (expected * (BPS_DENOMINATOR - SLIPPAGE_BPS)) / BPS_DENOMINATOR;
+    }
+    
+    function _swapToSelf(address[] memory path, uint256 amountIn) internal returns (uint256) {
+        IERC20 outToken = IERC20(path[path.length - 1]);
+        uint256 balanceBefore = outToken.balanceOf(address(this));
+        uint256 minAmount = _getMinAmountOut(amountIn, path);
+        
+        router.swapExactTokensForTokens(
+            amountIn,
+            minAmount,
+            path,
+            address(this),
+            block.timestamp + 300
+        );
+        
+        uint256 balanceAfter = outToken.balanceOf(address(this));
+        uint256 received = balanceAfter - balanceBefore;
+        require(received >= minAmount, "MAXLiquidityVault: insufficient tokens received");
+        return received;
+    }
+    
+    function _swapToAddress(address[] memory path, uint256 amountIn, address recipient) internal returns (uint256) {
+        uint256 minAmount = _getMinAmountOut(amountIn, path);
+        router.swapExactTokensForTokens(
+            amountIn,
+            minAmount,
+            path,
+            recipient,
+            block.timestamp + 300
+        );
+        return minAmount;
     }
     
     /**
@@ -110,7 +178,7 @@ contract MAXLiquidityVault is MAXAdmin {
     }
     
     // 入金
-    function deposit(uint256 amountUSDT) external {
+    function deposit(uint256 amountUSDT) external nonReentrant {
         bytes32 depositSwitch = keccak256("DEPOSIT_SWITCH");
         require(switches[depositSwitch], "MAXLiquidityVault: deposit is closed");
         
@@ -161,77 +229,36 @@ contract MAXLiquidityVault is MAXAdmin {
         try nftContract.triggerRelease(msg.sender) {} catch {}
         
         emit Deposit(msg.sender, amountUSDT);
+        emit ActionTimestamp(ACTION_DEPOSIT, msg.sender, block.timestamp);
     }
     
     // 添加流动性
     function _addLiquidity(uint256 usdtAmount, address user) internal {
         uint256 usdtForLiquidity = usdtAmount / 2;
-        uint256 usdtForSwap = usdtAmount / 2;
+        uint256 usdtForSwap = usdtAmount - usdtForLiquidity;
         
-        // 检查合约USDT余额是否足够
         uint256 contractUSDTBalance = usdt.balanceOf(address(this));
-        require(contractUSDTBalance >= usdtForSwap, "MAXLiquidityVault: insufficient USDT for swap");
+        require(contractUSDTBalance >= usdtAmount, "MAXLiquidityVault: insufficient USDT for LP");
         
-        // 计算需要购买的MAX数量（通过路由获取）
         address[] memory path = new address[](2);
         path[0] = address(usdt);
         path[1] = address(token);
         
-        // 检查池子是否有流动性
         (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
-        bool hasLiquidity = reserve0 > 0 || reserve1 > 0;
+        require(reserve0 > 0 || reserve1 > 0, "MAXLiquidityVault: no liquidity in pool");
         
-        uint256 actualTokenAmount;
+        uint256 actualTokenAmount = _swapToSelf(path, usdtForSwap);
         
-        if (hasLiquidity) {
-            // 如果池子有流动性，先swap购买MAX
-            uint256[] memory amounts = router.getAmountsOut(usdtForSwap, path);
-            uint256 expectedTokenAmount = amounts[1];
-            
-            // 记录swap前的MAX余额
-            uint256 tokenBalanceBefore = token.balanceOf(address(this));
-            
-            // 购买MAX
-            router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
-                usdtForSwap,
-                0,
-                path,
-                address(this),
-                block.timestamp + 300
-            );
-            
-            // 获取swap后实际的MAX余额
-            uint256 tokenBalanceAfter = token.balanceOf(address(this));
-            actualTokenAmount = tokenBalanceAfter - tokenBalanceBefore;
-            
-            require(actualTokenAmount > 0, "MAXLiquidityVault: swap returned zero tokens");
-        } else {
-            // 如果池子没有流动性，无法通过swap购买MAX
-            // 这种情况下，应该先通过部署脚本添加初始流动性
-            revert("MAXLiquidityVault: no liquidity in pool, please add initial liquidity first");
-        }
+        require(usdt.balanceOf(address(this)) >= usdtForLiquidity, "MAXLiquidityVault: insufficient USDT after swap");
+        require(token.balanceOf(address(this)) >= actualTokenAmount, "MAXLiquidityVault: insufficient MAX after swap");
         
-        // 检查合约USDT余额是否足够添加流动性（swap后余额应该还剩 usdtForLiquidity）
-        contractUSDTBalance = usdt.balanceOf(address(this));
-        require(contractUSDTBalance >= usdtForLiquidity, "MAXLiquidityVault: insufficient USDT for liquidity");
-        
-        // 检查合约MAX余额是否足够（应该等于或大于 actualTokenAmount）
-        uint256 contractTokenBalance = token.balanceOf(address(this));
-        require(contractTokenBalance >= actualTokenAmount, "MAXLiquidityVault: insufficient token for liquidity");
-        
-        // 确保 router 有足够的授权（虽然已经无限授权，但再次确认）
-        // 注意：这里不需要再次授权，因为在 initialize 中已经授权了
-        
-        // 添加流动性（使用实际得到的MAX数量）
-        // 注意：router.addLiquidity 会从合约地址转账 USDT 和 MAX 到 pair
-        // 所以需要确保合约有足够的余额和授权
-        (uint256 amountA, uint256 amountB, uint256 liquidity) = router.addLiquidity(
+        (, uint256 amountB, uint256 liquidity) = router.addLiquidity(
             address(usdt),
             address(token),
             usdtForLiquidity,
             actualTokenAmount,
-            0, // 允许任何数量的 USDT（因为我们已经检查了余额）
-            0, // 允许任何数量的 MAX（因为我们已经检查了余额）
+            0,
+            0,
             address(this),
             block.timestamp + 300
         );
@@ -246,7 +273,8 @@ contract MAXLiquidityVault is MAXAdmin {
             isUserWithLP[user] = true;
         }
         
-        emit LPAdded(usdtAmount / 2, actualTokenAmount, liquidity);
+        emit LPAdded(usdtForLiquidity, amountB, liquidity);
+        emit ActionTimestamp(ACTION_ADD_LP, user, block.timestamp);
     }
     
     // 分配NFT奖励
@@ -256,16 +284,7 @@ contract MAXLiquidityVault is MAXAdmin {
         path[0] = address(usdt);
         path[1] = address(token);
         
-        uint256 tokenBalanceBefore = token.balanceOf(address(this));
-        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
-            amount,
-            0,
-            path,
-            address(this),
-            block.timestamp + 300
-        );
-        uint256 tokenBalanceAfter = token.balanceOf(address(this));
-        uint256 received = tokenBalanceAfter - tokenBalanceBefore;
+        uint256 received = _swapToSelf(path, amount);
         
         if (received > 0) {
             token.transfer(address(nftContract), received);
@@ -279,17 +298,7 @@ contract MAXLiquidityVault is MAXAdmin {
         path[0] = address(usdt);
         path[1] = address(token);
         
-        uint256 tokenBalanceBefore = token.balanceOf(address(this));
-        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
-            amount,
-            0,
-            path,
-            address(this),
-            block.timestamp + 300
-        );
-        uint256 tokenBalanceAfter = token.balanceOf(address(this));
-        uint256 received = tokenBalanceAfter - tokenBalanceBefore;
-        
+        uint256 received = _swapToSelf(path, amount);
         if (received > 0) {
             token.burn(received);
         }
@@ -309,22 +318,8 @@ contract MAXLiquidityVault is MAXAdmin {
         path[0] = address(usdt);
         path[1] = address(token);
         
-        uint256 expectedReward = 0;
-        try router.getAmountsOut(amount, path) returns (uint256[] memory amountsOut) {
-            if (amountsOut.length > 1) {
-                expectedReward = amountsOut[1];
-            }
-        } catch {}
-        
-        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
-            amount,
-            0,
-            path,
-            parent,
-            block.timestamp + 300
-        );
-        
-        emit RewardDistributed(parent, expectedReward, "DIRECT");
+        uint256 minReward = _swapToAddress(path, amount, parent);
+        emit RewardDistributed(parent, minReward, "DIRECT");
     }
     
     // 间推奖励
@@ -346,22 +341,8 @@ contract MAXLiquidityVault is MAXAdmin {
         path[0] = address(usdt);
         path[1] = address(token);
         
-        uint256 expectedReward = 0;
-        try router.getAmountsOut(amount, path) returns (uint256[] memory amountsOut) {
-            if (amountsOut.length > 1) {
-                expectedReward = amountsOut[1];
-            }
-        } catch {}
-        
-        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
-            amount,
-            0,
-            path,
-            grandParent,
-            block.timestamp + 300
-        );
-        
-        emit RewardDistributed(grandParent, expectedReward, "INDIRECT");
+        uint256 minReward = _swapToAddress(path, amount, grandParent);
+        emit RewardDistributed(grandParent, minReward, "INDIRECT");
     }
     
     // 等级奖励
@@ -369,6 +350,7 @@ contract MAXLiquidityVault is MAXAdmin {
         // 统计各等级人数
         uint256[6] memory levelCounts; // NONE, M1-M5
         address[] memory allUsers = _getAllUsersWithLP();
+        require(allUsers.length <= MAX_LEVEL_REWARD_USERS, "MAXLiquidityVault: too many LP users");
         
         for (uint256 i = 0; i < allUsers.length; i++) {
             IMAXReferral.Level level = referral.userLevel(allUsers[i]);
@@ -401,13 +383,7 @@ contract MAXLiquidityVault is MAXAdmin {
                     }
                     
                     if (usdtAmount > 0) {
-                        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
-                            usdtAmount,
-                            0,
-                            path,
-                            allUsers[i],
-                            block.timestamp + 300
-                        );
+                        _swapToAddress(path, usdtAmount, allUsers[i]);
                         
                         emit RewardDistributed(allUsers[i], 0, "LEVEL");
                         distributed += usdtAmount;
@@ -429,16 +405,21 @@ contract MAXLiquidityVault is MAXAdmin {
     }
     
     // 移除LP
-    function removeLP(uint256 lpAmount) external {
+    function removeLP(uint256 lpAmount) external nonReentrant {
         require(lpShares[msg.sender] >= lpAmount, "MAXLiquidityVault: insufficient LP");
+        uint256 totalSharesBefore = totalLPShares;
         
         // 移除流动性
+        address token0 = pair.token0();
+        bool usdtIsToken0 = token0 == address(usdt);
+        
+        uint256 minAmount = (lpAmount * (BPS_DENOMINATOR - SLIPPAGE_BPS)) / BPS_DENOMINATOR;
         (uint256 amountUSDT, uint256 amountToken) = router.removeLiquidity(
             address(usdt),
             address(token),
             lpAmount,
-            0,
-            0,
+            usdtIsToken0 ? minAmount : 0,
+            usdtIsToken0 ? 0 : minAmount,
             address(this),
             block.timestamp + 300
         );
@@ -452,6 +433,7 @@ contract MAXLiquidityVault is MAXAdmin {
         // 更新份额
         lpShares[msg.sender] -= lpAmount;
         totalLPShares -= lpAmount;
+        uint256 remainingShares = totalLPShares;
         
         // 如果LP为0，从列表中移除
         if (lpShares[msg.sender] == 0 && isUserWithLP[msg.sender]) {
@@ -467,19 +449,23 @@ contract MAXLiquidityVault is MAXAdmin {
         }
         
         // 更新业绩（按LP占比扣除，performanceToDeduct 为6位小数）
-        uint256 performanceToDeduct = (amountUSDT * 2 * totalLPShares) / (totalLPShares + lpAmount);
+        uint256 performanceToDeduct = 0;
+        if (totalSharesBefore > 0) {
+            performanceToDeduct = (amountUSDT * 2 * remainingShares) / totalSharesBefore;
+        }
         if (performanceToDeduct > 0) {
             referral.subtractPerformance(msg.sender, performanceToDeduct);
         }
         
         emit LPRemoved(msg.sender, lpAmount, amountUSDT);
+        emit ActionTimestamp(ACTION_REMOVE_LP, msg.sender, block.timestamp);
         
         // 触发NFT释放（如果用户持有NFT）
         try nftContract.triggerRelease(msg.sender) {} catch {}
     }
     
     // 每日结算（第一个触发的人执行）
-    function settleDaily() external {
+    function settleDaily() external nonReentrant {
         uint256 currentDay = block.timestamp / 1 days;
         require(currentDay > lastSettleDay, "MAXLiquidityVault: already settled today");
         
@@ -508,7 +494,7 @@ contract MAXLiquidityVault is MAXAdmin {
         if (totalLP > 0) {
             uint256 lpToRemove = (totalLP * dailyDrawdownRate) / 10000;
             if (lpToRemove > 0) {
-                (uint256 amountUSDT, uint256 amountToken) = router.removeLiquidity(
+                (uint256 amountUSDT, ) = router.removeLiquidity(
                     address(usdt),
                     address(token),
                     lpToRemove,
@@ -525,16 +511,7 @@ contract MAXLiquidityVault is MAXAdmin {
                     path[1] = address(token);
                     uint256 usdtForBurn = amountUSDT * 15 / 30;
                     if (usdtForBurn > 0 && usdt.balanceOf(address(this)) >= usdtForBurn) {
-                        uint256 tokenBalanceBefore = token.balanceOf(address(this));
-                        router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
-                            usdtForBurn,
-                            0,
-                            path,
-                            address(this),
-                            block.timestamp + 300
-                        );
-                        uint256 tokenBalanceAfter = token.balanceOf(address(this));
-                        uint256 received = tokenBalanceAfter - tokenBalanceBefore;
+                        uint256 received = _swapToSelf(path, usdtForBurn);
                         if (received > 0) {
                             token.burn(received);
                         }
@@ -558,28 +535,22 @@ contract MAXLiquidityVault is MAXAdmin {
             path[1] = address(token);
             uint256 usdtForStake = stakeReward;
             if (usdt.balanceOf(address(this)) >= usdtForStake) {
-                uint256 tokenBalanceBefore = token.balanceOf(address(this));
-                router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
-                    usdtForStake,
-                    0,
-                    path,
-                    address(this),
-                    block.timestamp + 300
-                );
-                uint256 tokenBalanceAfter = token.balanceOf(address(this));
-                uint256 received = tokenBalanceAfter - tokenBalanceBefore;
+                uint256 received = _swapToSelf(path, usdtForStake);
                 if (received > 0 && stakeContract != address(0)) {
                     token.transfer(stakeContract, received);
                     IMAXStake(stakeContract).addReward(received, "DAILY_DRAWDOWN");
                 }
             }
         }
+        
+        emit ActionTimestamp(ACTION_SETTLE_DAILY, msg.sender, block.timestamp);
     }
     
     // 领取挖矿收益
-    function claimMining() external {
+    function claimMining() external nonReentrant {
         require(totalLPShares > 0, "MAXLiquidityVault: no LP shares");
         require(lpShares[msg.sender] > 0, "MAXLiquidityVault: no LP shares");
+        require(block.timestamp > lastMiningClaimedAt[msg.sender], "MAXLiquidityVault: already claimed");
         
         // 计算用户应得收益
         uint256 userReward = (dailyMiningOutput * lpShares[msg.sender]) / totalLPShares;
@@ -596,22 +567,10 @@ contract MAXLiquidityVault is MAXAdmin {
             }
             
             if (usdtAmount > 0) {
-                uint256 expectedReward = 0;
-                try router.getAmountsOut(usdtAmount, path) returns (uint256[] memory amountsOut) {
-                    if (amountsOut.length > 1) {
-                        expectedReward = amountsOut[1];
-                    }
-                } catch {}
-                
-                router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
-                    usdtAmount,
-                    0,
-                    path,
-                    msg.sender,
-                    block.timestamp + 300
-                );
-                
-                emit MiningRewardClaimed(msg.sender, expectedReward);
+                lastMiningClaimedAt[msg.sender] = block.timestamp;
+                uint256 minReward = _swapToAddress(path, usdtAmount, msg.sender);
+                emit MiningRewardClaimed(msg.sender, minReward);
+                emit ActionTimestamp(ACTION_CLAIM_MINING, msg.sender, block.timestamp);
             }
         }
         

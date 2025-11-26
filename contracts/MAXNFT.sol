@@ -31,6 +31,7 @@ contract MAXNFT is ERC721Enumerable, MAXAdmin {
     
     // 用户持有的NFT列表
     mapping(address => uint256[]) public userNFTs;
+    mapping(uint256 => uint256) private _userNFTIndex;
     
     // 待分配的代币池（来自滑点和入金）
     uint256 public pendingTokenReward;
@@ -99,7 +100,7 @@ contract MAXNFT is ERC721Enumerable, MAXAdmin {
                 claimedEpochs: 0
             });
             
-            userNFTs[msg.sender].push(tokenId);
+            _addNFTToUser(msg.sender, tokenId);
             
             emit NFTMinted(msg.sender, tokenId, PRICE);
         }
@@ -258,18 +259,35 @@ contract MAXNFT is ERC721Enumerable, MAXAdmin {
             triggerRelease(from);
             
             // 更新用户NFT列表
-            uint256[] storage fromNFTs = userNFTs[from];
-            for (uint256 i = 0; i < fromNFTs.length; i++) {
-                if (fromNFTs[i] == tokenId) {
-                    fromNFTs[i] = fromNFTs[fromNFTs.length - 1];
-                    fromNFTs.pop();
-                    break;
-                }
-            }
-            userNFTs[to].push(tokenId);
+            _removeNFTFromUser(from, tokenId);
+            _addNFTToUser(to, tokenId);
         }
         
         return from;
+    }
+    
+    function _addNFTToUser(address user, uint256 tokenId) internal {
+        uint256 existingIndex = _userNFTIndex[tokenId];
+        if (userNFTs[user].length > 0 && existingIndex < userNFTs[user].length && userNFTs[user][existingIndex] == tokenId) {
+            return;
+        }
+        
+        uint256 index = userNFTs[user].length;
+        _userNFTIndex[tokenId] = index;
+        userNFTs[user].push(tokenId);
+    }
+    
+    function _removeNFTFromUser(address user, uint256 tokenId) internal {
+        uint256 length = userNFTs[user].length;
+        require(length > 0, "MAXNFT: empty NFT list");
+        uint256 index = _userNFTIndex[tokenId];
+        require(index < length && userNFTs[user][index] == tokenId, "MAXNFT: token not tracked");
+        
+        uint256 lastTokenId = userNFTs[user][length - 1];
+        userNFTs[user][index] = lastTokenId;
+        _userNFTIndex[lastTokenId] = index;
+        userNFTs[user].pop();
+        delete _userNFTIndex[tokenId];
     }
 }
 
