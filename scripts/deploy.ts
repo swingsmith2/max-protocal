@@ -105,29 +105,29 @@ async function main() {
     }
 
     if (pairAddress === ethers.ZeroAddress) {
-        if (isLocalnet) {
-            // 本地网络：自动创建 Pair
-            console.log("   📦 本地网络：自动创建 Pair...");
-            try {
-                const createPairTx = await factory.createPair(usdtAddress, tokenAddress);
-                await createPairTx.wait();
-                pairAddress = await factory.getPair(usdtAddress, tokenAddress);
-                if (pairAddress !== ethers.ZeroAddress) {
-                    console.log("   ✅ Pair 创建成功:", pairAddress);
-                } else {
-                    console.log("   ⚠️  Pair 创建失败，将使用零地址，稍后需要添加流动性");
-                }
-            } catch (error: any) {
-                console.log("   ⚠️  Pair 创建失败:", error.message);
-                console.log("   📌 将使用零地址，稍后需要添加流动性来创建 Pair");
+        // if (isLocalnet) {
+        // 本地网络：自动创建 Pair
+        console.log("   📦 本地网络：自动创建 Pair...");
+        try {
+            const createPairTx = await factory.createPair(usdtAddress, tokenAddress);
+            await createPairTx.wait();
+            pairAddress = await factory.getPair(usdtAddress, tokenAddress);
+            if (pairAddress !== ethers.ZeroAddress) {
+                console.log("   ✅ Pair 创建成功:", pairAddress);
+            } else {
+                console.log("   ⚠️  Pair 创建失败，将使用零地址，稍后需要添加流动性");
             }
-        } else {
-            // 非本地网络：提示需要先添加流动性
-            console.log("   ⚠️  Pair 不存在，需要先添加流动性来创建");
-            console.log("   📌 请先调用 addInitialLiquidity 来创建 Pair");
-            console.log("   ⚠️  注意：如果 Pair 不存在，MAXLiquidityVault 和 MAXToken 将使用零地址");
-            console.log("   ⚠️  创建 Pair 后，需要重新部署或更新这些合约的 pair 地址");
+        } catch (error: any) {
+            console.log("   ⚠️  Pair 创建失败:", error.message);
+            console.log("   📌 将使用零地址，稍后需要添加流动性来创建 Pair");
         }
+        // } else {
+        //     // 非本地网络：提示需要先添加流动性
+        //     console.log("   ⚠️  Pair 不存在，需要先添加流动性来创建");
+        //     console.log("   📌 请先调用 addInitialLiquidity 来创建 Pair");
+        //     console.log("   ⚠️  注意：如果 Pair 不存在，MAXLiquidityVault 和 MAXToken 将使用零地址");
+        //     console.log("   ⚠️  创建 Pair 后，需要重新部署或更新这些合约的 pair 地址");
+        // }
     } else {
         console.log("   ✅ Pair 已存在:", pairAddress);
     }
@@ -158,7 +158,7 @@ async function main() {
 
     // 7. 初始化所有合约（解决循环依赖）
     console.log("\n7️⃣  初始化所有合约...");
-    
+
     // 检查 pair 地址，如果为零则无法初始化
     if (pairAddress === ethers.ZeroAddress) {
         console.error("   ❌ 错误: Pair 地址为零，无法初始化合约");
@@ -168,10 +168,10 @@ async function main() {
         console.error("      3. 或者手动调用 Factory.createPair() 创建 Pair");
         throw new Error("Pair 地址为零，无法初始化合约");
     }
-    
+
     // 7.1 初始化 MAXReferral（设置授权调用者：MAXToken 和 MAXLiquidityVault）
     console.log("   7.1 初始化 MAXReferral...");
-    const initReferralTx = await referral.initialize([tokenAddress, vaultAddress],vaultAddress);
+    const initReferralTx = await referral.initialize([tokenAddress, vaultAddress], vaultAddress);
     await initReferralTx.wait();
     console.log("   ✅ MAXReferral 初始化成功");
     console.log("   ✅ 已授权 MAXToken 调用 MAXReferral.bind");
@@ -183,13 +183,13 @@ async function main() {
     await initNFTTx.wait();
     console.log("   ✅ MAXNFT 初始化成功");
     console.log("   ✅ 已授权 MAXLiquidityVault 调用 MAXNFT");
-    
+
     // 7.3 初始化 MAXStake
     console.log("   7.3 初始化 MAXStake...");
     const initStakeTx = await stake.initialize(tokenAddress, vaultAddress);
     await initStakeTx.wait();
     console.log("   ✅ MAXStake 初始化成功");
-    
+
     // 7.4 初始化 MAXLiquidityVault
     console.log("   7.4 初始化 MAXLiquidityVault...");
     const initVaultTx = await vault.initialize(
