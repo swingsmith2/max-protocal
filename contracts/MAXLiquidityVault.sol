@@ -11,6 +11,7 @@ import "./interfaces/IMAXNFT.sol";
 import "./interfaces/IMAXStake.sol";
 import "./interfaces/IPancakeRouter.sol";
 import "./interfaces/IPancakePair.sol";
+import "./interfaces/IPancakeFactory.sol";
 import "./interfaces/ILevelChangeHook.sol";
 
 contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
@@ -200,7 +201,6 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
      * @param _stakeContract 质押合约地址
      * @param _usdt USDT合约地址
      * @param _router Router合约地址
-     * @param _pair Pair合约地址
      */
     function initialize(
         address _token,
@@ -208,9 +208,8 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
         address _nftContract,
         address _stakeContract,
         address _usdt,
-        address _router,
-        address _pair
-    ) external onlyOwner {
+        address _router
+    ) external onlyOwner{
         require(!_initialized, "MAXLiquidityVault: already initialized");
         require(_token != address(0), "MAXLiquidityVault: zero token address");
         require(_referral != address(0), "MAXLiquidityVault: zero referral address");
@@ -218,7 +217,6 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
         require(_stakeContract != address(0), "MAXLiquidityVault: zero stake contract address");
         require(_usdt != address(0), "MAXLiquidityVault: zero usdt address");
         require(_router != address(0), "MAXLiquidityVault: zero router address");
-        require(_pair != address(0), "MAXLiquidityVault: zero pair address");
         
         token = IMAXToken(_token);
         referral = IMAXReferral(_referral);
@@ -226,18 +224,27 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
         stakeContract = _stakeContract;
         usdt = IERC20(_usdt);
         router = IPancakeRouter(_router);
-        pair = IPancakePair(_pair);
         
+        address factoryAddr = router.factory();
+        if (factoryAddr != address(0)) {
+            IPancakeFactory factory = IPancakeFactory(factoryAddr);
+            address currentPair = factory.getPair(address(usdt), address(token));
+            if (currentPair == address(0)) {
+                currentPair = factory.createPair(address(usdt), address(token));
+            }
+            pair = IPancakePair(currentPair);
+        }
+
         // 授权
         usdt.forceApprove(_router, type(uint256).max);
         // token 是接口类型，需要先转换为 IERC20 才能使用 forceApprove
         IERC20(address(token)).forceApprove(_router, type(uint256).max);
         // 授权 LP token 给 router（用于移除流动性）
-        IERC20(_pair).forceApprove(_router, type(uint256).max);
+        IERC20(address(pair)).forceApprove(_router, type(uint256).max);
         
         _initialized = true;
         
-        emit Initialized(_token, _referral, _nftContract, _stakeContract, _usdt, _router, _pair);
+        emit Initialized(_token, _referral, _nftContract, _stakeContract, _usdt, _router, address(pair));
     }
     
     // 入金
