@@ -7,6 +7,8 @@ const { ethers } = hre;
 
 dotenv.config();
 
+const USDT_DECIMALS = 18;
+
 /**
  * 从部署文件中读取地址
  * @param networkName 网络名称
@@ -89,7 +91,7 @@ async function main() {
         process.argv[2];
 
     const usdtAddressFromArg = process.env.USDT_ADDRESS || process.argv[3];
-    const usdtAmount = process.env.USDT_AMOUNT || process.argv[4] || "100000"; // 默认10万USDT
+    const usdtAmount = process.env.USDT_AMOUNT || process.argv[4] || "100000"; // 默认10万USDT（18位小数）
     const tokenAmount = process.env.TOKEN_AMOUNT || process.argv[5] || "1000000"; // 默认100万MAX
 
     // 获取 USDT 地址（优先级：环境变量/命令行参数 > 文件 > 配置）
@@ -152,17 +154,22 @@ async function main() {
     const usdtBalance = await usdt.balanceOf(deployer.address);
     const tokenBalance = await token.balanceOf(deployer.address);
 
-    // 检查 USDT 的小数位数（USDT 通常为 6 位小数）
-    let usdtDecimals = 18;
+    // 检查 USDT 的小数位数（当前协议统一使用 18 位小数）
+    let usdtDecimals = USDT_DECIMALS;
     try {
         const usdtDecimalsValue = await usdt.decimals();
         usdtDecimals = Number(usdtDecimalsValue);
+        if (usdtDecimals !== USDT_DECIMALS) {
+            console.warn(`⚠️  检测到 USDT 精度为 ${usdtDecimals}，将按照 ${USDT_DECIMALS} 处理`);
+            usdtDecimals = USDT_DECIMALS;
+        }
     } catch (e) {
         // 如果无法获取 decimals，默认使用 18
+        usdtDecimals = USDT_DECIMALS;
     }
 
     console.log("💰 账户余额:");
-    console.log("  USDT余额:", ethers.formatUnits(usdtBalance, usdtDecimals));
+    console.log("  USDT余额:", ethers.formatUnits(usdtBalance, usdtDecimals), `(精度: ${usdtDecimals})`);
     console.log("  MAX余额:", ethers.formatEther(tokenBalance));
     console.log("");
 

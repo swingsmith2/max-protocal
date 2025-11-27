@@ -5,6 +5,8 @@ const { ethers } = hre;
 
 dotenv.config();
 
+const USDT_DECIMALS = 18;
+
 // BSC链地址配置
 const BSC_ADDRESSES = {
     // 本地网络地址（从 uniswap-v2 部署获取）
@@ -70,6 +72,7 @@ async function main() {
     console.log("  Router地址:", addresses.ROUTER);
     console.log("  Factory地址:", addresses.FACTORY);
     console.log("  项目方地址:", projectWallet);
+    console.log("  USDT精度:", USDT_DECIMALS, "位");
     console.log("");
 
     // 1. 部署 MAXReferral
@@ -276,6 +279,7 @@ async function main() {
             USDT: usdtAddress,
             ROUTER: addresses.ROUTER,
             FACTORY: addresses.FACTORY,
+            USDT_DECIMALS,
         },
         tokenDistribution: {
             NFT_PRIVATE_SALE: TOKEN_DISTRIBUTION.NFT_PRIVATE_SALE_Cnt.toString(),

@@ -30,11 +30,11 @@ contract MAXReferral is MAXAdmin {
     // 等级升级条件（单位：USDT，6位小数）
     uint256[6] public levelThresholds = [
         0,           // NONE
-        3000e6,      // M1: 3千U
-        10000e6,     // M2: 1万U
-        50000e6,     // M3: 5万U
-        200000e6,    // M4: 20万U
-        1000000e6    // M5: 100万U
+        3000e18,      // M1: 3千U
+        10000e18,     // M2: 1万U
+        50000e18,     // M3: 5万U
+        200000e18,    // M4: 20万U
+        1000000e18    // M5: 100万U
     ];
     
     // 事件

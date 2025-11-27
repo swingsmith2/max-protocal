@@ -4,6 +4,8 @@ import * as fs from "fs";
 import * as path from "path";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 
+const USDT_DECIMALS = 18;
+
 describe("MAXLiquidityVault - 详细测试", function () {
     let deployer: any;
     let owner: any;
@@ -88,11 +90,11 @@ describe("MAXLiquidityVault - 详细测试", function () {
         pair = await ethers.getContractAt("IPancakePair", pairAddress);
         
         // 给测试用户转USDT和MAX
-        await usdt.connect(deployer).mint(user1.address, ethers.parseUnits("1000000", 6));
-        await usdt.connect(deployer).mint(user2.address, ethers.parseUnits("1000000", 6));
-        await usdt.connect(deployer).mint(user3.address, ethers.parseUnits("1000000", 6));
-        await usdt.connect(deployer).mint(user4.address, ethers.parseUnits("1000000", 6));
-        await usdt.connect(deployer).mint(user5.address, ethers.parseUnits("1000000", 6));
+        await usdt.connect(deployer).mint(user1.address, ethers.parseUnits("1000000", USDT_DECIMALS));
+        await usdt.connect(deployer).mint(user2.address, ethers.parseUnits("1000000", USDT_DECIMALS));
+        await usdt.connect(deployer).mint(user3.address, ethers.parseUnits("1000000", USDT_DECIMALS));
+        await usdt.connect(deployer).mint(user4.address, ethers.parseUnits("1000000", USDT_DECIMALS));
+        await usdt.connect(deployer).mint(user5.address, ethers.parseUnits("1000000", USDT_DECIMALS));
         
         // 检查 deployer 的 MAX 余额，如果不足则使用更小的金额
         const deployerBalance = await maxToken.balanceOf(deployer.address);
@@ -164,9 +166,9 @@ describe("MAXLiquidityVault - 详细测试", function () {
             expect(await maxLiquidityVault.switches(depositSwitch)).to.be.false;
             
             // 尝试入金应该失败
-            await usdt.connect(user1).approve(vaultAddress, ethers.parseUnits("1000", 6));
+            await usdt.connect(user1).approve(vaultAddress, ethers.parseUnits("1000", USDT_DECIMALS));
             await expect(
-                maxLiquidityVault.connect(user1).deposit(ethers.parseUnits("1000", 6))
+                maxLiquidityVault.connect(user1).deposit(ethers.parseUnits("1000", USDT_DECIMALS))
             ).to.be.revertedWith("MAXLiquidityVault: deposit is closed");
             
             // 开启入金
@@ -190,7 +192,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
         });
         
         it("应该能够成功入金", async function () {
-            const depositAmount = ethers.parseUnits("10000", 6);
+            const depositAmount = ethers.parseUnits("10000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             
             const balanceBefore = await usdt.balanceOf(user1.address);
@@ -206,7 +208,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
         });
         
         it("应该正确分配入金（50% LP, 5% NFT, 12% 销毁, 8% 直推, 5% 间推, 20% 等级）", async function () {
-            const depositAmount = ethers.parseUnits("10000", 6);
+            const depositAmount = ethers.parseUnits("10000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             
             const lpSharesBefore = await maxLiquidityVault.lpShares(user1.address);
@@ -223,7 +225,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
         });
         
         it("应该触发Deposit事件", async function () {
-            const depositAmount = ethers.parseUnits("1000", 6);
+            const depositAmount = ethers.parseUnits("1000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             
             await expect(maxLiquidityVault.connect(user1).deposit(depositAmount))
@@ -232,7 +234,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
         });
         
         it("应该更新用户业绩", async function () {
-            const depositAmount = ethers.parseUnits("5000", 6);
+            const depositAmount = ethers.parseUnits("5000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             
             const performanceBefore = await maxReferral.personalPerformance(user1.address);
@@ -246,7 +248,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
             const depositSwitch = ethers.keccak256(ethers.toUtf8Bytes("DEPOSIT_SWITCH"));
             await maxLiquidityVault.connect(owner).setSwitch(depositSwitch, false);
             
-            const depositAmount = ethers.parseUnits("1000", 6);
+            const depositAmount = ethers.parseUnits("1000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             
             await expect(
@@ -256,7 +258,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
         
         it("应该处理没有上级的情况（直推和间推奖励转到项目方）", async function () {
             // user5 没有上级
-            const depositAmount = ethers.parseUnits("1000", 6);
+            const depositAmount = ethers.parseUnits("1000", USDT_DECIMALS);
             await usdt.connect(user5).approve(vaultAddress, depositAmount);
             
             const projectBalanceBefore = await usdt.balanceOf(projectWallet.address);
@@ -277,7 +279,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
             await maxLiquidityVault.connect(owner).setSwitch(depositSwitch, true);
             
             // 用户1入金获得LP
-            const depositAmount = ethers.parseUnits("10000", 6);
+            const depositAmount = ethers.parseUnits("10000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             await maxLiquidityVault.connect(user1).deposit(depositAmount);
         });
@@ -364,7 +366,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
             await maxLiquidityVault.connect(owner).setSwitch(depositSwitch, true);
             
             // 多个用户入金，增加池子流动性
-            const depositAmount = ethers.parseUnits("10000", 6);
+            const depositAmount = ethers.parseUnits("10000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             await usdt.connect(user2).approve(vaultAddress, depositAmount);
             await usdt.connect(user3).approve(vaultAddress, depositAmount);
@@ -441,7 +443,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
             await maxLiquidityVault.connect(owner).setSwitch(depositSwitch, true);
             
             // 用户入金
-            const depositAmount = ethers.parseUnits("10000", 6);
+            const depositAmount = ethers.parseUnits("10000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             await maxLiquidityVault.connect(user1).deposit(depositAmount);
             
@@ -486,7 +488,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
         
         it("应该按LP份额比例分配收益", async function () {
             // user2 也入金
-            const depositAmount = ethers.parseUnits("10000", 6);
+            const depositAmount = ethers.parseUnits("10000", USDT_DECIMALS);
             await usdt.connect(user2).approve(vaultAddress, depositAmount);
             await maxLiquidityVault.connect(user2).deposit(depositAmount);
             
@@ -525,7 +527,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
         
         it("应该能够领取等级奖励", async function () {
             // 用户1入金，达到M1等级
-            const depositAmount = ethers.parseUnits("5000", 6);
+            const depositAmount = ethers.parseUnits("5000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             await maxLiquidityVault.connect(user1).deposit(depositAmount);
             
@@ -556,7 +558,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
         
         it("应该触发RewardDistributed事件", async function () {
             // 用户1入金
-            const depositAmount = ethers.parseUnits("5000", 6);
+            const depositAmount = ethers.parseUnits("5000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             await maxLiquidityVault.connect(user1).deposit(depositAmount);
             
@@ -584,7 +586,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
             await maxLiquidityVault.connect(owner).setSwitch(depositSwitch, true);
             
             // 用户入金
-            const depositAmount = ethers.parseUnits("10000", 6);
+            const depositAmount = ethers.parseUnits("10000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             await maxLiquidityVault.connect(user1).deposit(depositAmount);
             
@@ -654,7 +656,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
             const depositSwitch = ethers.keccak256(ethers.toUtf8Bytes("DEPOSIT_SWITCH"));
             await maxLiquidityVault.connect(owner).setSwitch(depositSwitch, true);
             
-            const depositAmount = ethers.parseUnits("1", 6); // 1 USDT
+            const depositAmount = ethers.parseUnits("1", USDT_DECIMALS); // 1 USDT
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             
             // 应该能够成功，但可能因为金额太小导致某些分配为0
@@ -679,7 +681,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
             const depositSwitch = ethers.keccak256(ethers.toUtf8Bytes("DEPOSIT_SWITCH"));
             await maxLiquidityVault.connect(owner).setSwitch(depositSwitch, true);
             
-            const depositAmount = ethers.parseUnits("1000", 6);
+            const depositAmount = ethers.parseUnits("1000", USDT_DECIMALS);
             
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             await usdt.connect(user2).approve(vaultAddress, depositAmount);
@@ -702,7 +704,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
             const depositSwitch = ethers.keccak256(ethers.toUtf8Bytes("DEPOSIT_SWITCH"));
             await maxLiquidityVault.connect(owner).setSwitch(depositSwitch, true);
             
-            const depositAmount = ethers.parseUnits("1000", 6);
+            const depositAmount = ethers.parseUnits("1000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             
             // 第一次调用应该成功
@@ -721,7 +723,7 @@ describe("MAXLiquidityVault - 详细测试", function () {
         });
         
         it("deposit应该触发ActionTimestamp事件", async function () {
-            const depositAmount = ethers.parseUnits("1000", 6);
+            const depositAmount = ethers.parseUnits("1000", USDT_DECIMALS);
             await usdt.connect(user1).approve(vaultAddress, depositAmount);
             
             const tx = await maxLiquidityVault.connect(user1).deposit(depositAmount);

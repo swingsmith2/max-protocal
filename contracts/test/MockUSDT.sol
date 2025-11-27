@@ -2,13 +2,12 @@ pragma solidity =0.6.6;
 
 /**
  * @title MockUSDT
- * @dev 模拟 USDT 代币合约，用于测试和开发
- * USDT 使用 6 位小数（而非标准的 18 位）
+ * @dev 模拟 Binance-Peg USDT（18 位小数）用于测试和开发
  */
 contract MockUSDT {
     string public name = "Tether USD";
     string public symbol = "USDT";
-    uint8 public decimals = 6;
+    uint8 public decimals = 18;
 
     event Approval(address indexed src, address indexed guy, uint256 wad);
     event Transfer(address indexed src, address indexed dst, uint256 wad);

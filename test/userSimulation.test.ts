@@ -4,6 +4,8 @@ import { time } from "@nomicfoundation/hardhat-network-helpers";
 import * as fs from "fs";
 import * as path from "path";
 
+const USDT_DECIMALS = 18;
+
 describe("MAX Protocol - 真实用户场景模拟", function () {
     let deployer: any;
     let projectWallet: any;
@@ -88,9 +90,9 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
         console.log("");
 
         //给各测试用户转USDT和MAX
-        await usdt.connect(deployer).mint(user1.address, ethers.parseUnits("100000", 6));
-        await usdt.connect(deployer).mint(user2.address, ethers.parseUnits("100000", 6));
-        await usdt.connect(deployer).mint(user3.address, ethers.parseUnits("100000", 6));
+        await usdt.connect(deployer).mint(user1.address, ethers.parseUnits("100000", USDT_DECIMALS));
+        await usdt.connect(deployer).mint(user2.address, ethers.parseUnits("100000", USDT_DECIMALS));
+        await usdt.connect(deployer).mint(user3.address, ethers.parseUnits("100000", USDT_DECIMALS));
         await maxToken.connect(deployer).transfer(user1.address, ethers.parseEther("100000"));
         await maxToken.connect(deployer).transfer(user2.address, ethers.parseEther("100000"));
         await maxToken.connect(deployer).transfer(user3.address, ethers.parseEther("100000"));
@@ -103,10 +105,10 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             const totalPrice = nftPrice * BigInt(nftAmount);
 
             //先mint给deployer 100000000 USDT
-            // await usdt.connect(deployer).mint(deployer.address, ethers.parseUnits("100000000", 6));
-            // await usdt.connect(deployer).transfer(user1.address, ethers.parseUnits("10000000", 6));
-            // await usdt.connect(deployer).transfer(user2.address, ethers.parseUnits("1000000", 6));
-            // await usdt.connect(deployer).transfer(user3.address, ethers.parseUnits("100000", 6));
+            // await usdt.connect(deployer).mint(deployer.address, ethers.parseUnits("100000000", USDT_DECIMALS));
+            // await usdt.connect(deployer).transfer(user1.address, ethers.parseUnits("10000000", USDT_DECIMALS));
+            // await usdt.connect(deployer).transfer(user2.address, ethers.parseUnits("1000000", USDT_DECIMALS));
+            // await usdt.connect(deployer).transfer(user3.address, ethers.parseUnits("100000", USDT_DECIMALS));
             
             // 授权
             await usdt.connect(user1).approve(nftAddress, totalPrice);
@@ -127,7 +129,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             expect(balanceAfter).to.equal(balanceBefore - totalPrice);
             
             console.log("   ✅ 用户1成功购买", nftAmount, "个NFT");
-            console.log("   💰 花费:", ethers.formatUnits(totalPrice, 6), "USDT");
+            console.log("   💰 花费:", ethers.formatUnits(totalPrice, USDT_DECIMALS), "USDT");
         });
 
         it("购买NFT后应正确记录NFT信息和列表", async function () {
@@ -322,11 +324,11 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             const usdtIsToken0 = token0.toLowerCase() === usdtAddress.toLowerCase();
             const usdtReserve = usdtIsToken0 ? reserves[0] : reserves[1];
             const maxReserve = usdtIsToken0 ? reserves[1] : reserves[0];
-            console.log("📊 Pair储备量: USDT=", ethers.formatUnits(usdtReserve, 6), "MAX=", ethers.formatEther(maxReserve));
+            console.log("📊 Pair储备量: USDT=", ethers.formatUnits(usdtReserve, USDT_DECIMALS), "MAX=", ethers.formatEther(maxReserve));
 
             // 测试 getAmountsOut
             const testPath = [usdtAddress, tokenAddress];
-            const testAmount = ethers.parseUnits("100", 6);
+            const testAmount = ethers.parseUnits("100", USDT_DECIMALS);
             try {
                 const amounts = await router.getAmountsOut(testAmount, testPath);
                 console.log("📊 getAmountsOut 测试: 100 USDT ->", ethers.formatEther(amounts[1]), "MAX");
@@ -334,7 +336,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
                 console.log("❌ getAmountsOut 失败:", e.message);
             }
 
-            const depositAmount = ethers.parseUnits("10000", 6); // 10000 USDT (6位小数)
+            const depositAmount = ethers.parseUnits("10000", USDT_DECIMALS); // 10000 USDT (18位小数)
             
             // 确保用户1有足够的USDT
             const user1USDTBalance = await usdt.balanceOf(user1.address);
@@ -373,12 +375,12 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             expect(usdtBalanceAfter).to.be.lessThan(usdtBalanceBefore);
             expect(lpSharesAfter).to.be.greaterThan(lpSharesBefore);
             
-            console.log("   ✅ 用户1成功入金", ethers.formatUnits(depositAmount, 6), "USDT");
+            console.log("   ✅ 用户1成功入金", ethers.formatUnits(depositAmount, USDT_DECIMALS), "USDT");
             console.log("   💰 获得LP份额:", ethers.formatEther(lpSharesAfter));
             
 
             //增加user2入金10000 USDT
-            const depositAmount2 = ethers.parseUnits("10000", 6); // 10000 USDT (6位小数)
+            const depositAmount2 = ethers.parseUnits("10000", USDT_DECIMALS); // 10000 USDT (18位小数)
 
             // 确保用户1有足够的USDT
             const user2USDTBalance = await usdt.balanceOf(user2.address);
@@ -419,7 +421,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             expect(usdtBalanceAfter2).to.be.lessThan(usdtBalanceBefore2);
             expect(lpSharesAfter2).to.be.greaterThan(lpSharesBefore2);
 
-            console.log("   ✅ 用户2成功入金", ethers.formatUnits(depositAmount2, 6), "USDT");
+            console.log("   ✅ 用户2成功入金", ethers.formatUnits(depositAmount2, USDT_DECIMALS), "USDT");
             console.log("   💰 获得LP份额:", ethers.formatEther(lpSharesAfter2));
 
             console.log("user2 usdtBalanceAfter2", usdtBalanceAfter2);
@@ -428,7 +430,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
 
             // 检查推荐奖励
             const user1Performance = await maxReferral.personalPerformance(user1.address);
-            console.log("   📊 用户1（推荐人）业绩:", ethers.formatUnits(user1Performance, 6), "USDT");
+            console.log("   📊 用户1（推荐人）业绩:", ethers.formatUnits(user1Performance, USDT_DECIMALS), "USDT");
         });
     });
     
@@ -462,7 +464,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
                 const usdtIsToken0 = token0.toLowerCase() === usdtAddress.toLowerCase();
                 const maxReserve = usdtIsToken0 ? reserves[1] : reserves[0];
                 const usdtReserve = usdtIsToken0 ? reserves[0] : reserves[1];
-                console.log("   📊 卖出前 Pair 状态: MAX=", ethers.formatEther(maxReserve), "USDT=", ethers.formatUnits(usdtReserve, 6));
+                console.log("   📊 卖出前 Pair 状态: MAX=", ethers.formatEther(maxReserve), "USDT=", ethers.formatUnits(usdtReserve, USDT_DECIMALS));
 
                 // 尝试通过swap卖出
                 const path = [tokenAddress, usdtAddress];
@@ -488,7 +490,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
                 expect(usdtBalanceAfter).to.be.greaterThan(usdtBalanceBefore);
                 
                 console.log("   ✅ 用户1成功卖出", ethers.formatEther(sellAmount), "MAX");
-                console.log("   💰 获得USDT:", ethers.formatUnits(usdtBalanceAfter - usdtBalanceBefore, 6));
+                console.log("   💰 获得USDT:", ethers.formatUnits(usdtBalanceAfter - usdtBalanceBefore, USDT_DECIMALS));
                 
                 // 检查滑点分配
                 const nftBalanceAfter = await maxToken.balanceOf(nftAddress);
@@ -583,7 +585,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
                     
                     console.log("   ✅ 用户1成功移除流动性");
                     console.log("   💰 移除LP份额:", ethers.formatEther(removeAmount));
-                    console.log("   💰 获得USDT:", ethers.formatUnits(usdtBalanceAfter - usdtBalanceBefore, 6));
+                    console.log("   💰 获得USDT:", ethers.formatUnits(usdtBalanceAfter - usdtBalanceBefore, USDT_DECIMALS));
                 } catch (error: any) {
                     console.log("   ⚠️  移除流动性失败:", error.message);
                     // 可能因为时间限制或其他原因，这是正常的
@@ -598,15 +600,15 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
         it("查询用户1的完整状态", async function () {
             console.log("\n📊 用户1状态汇总:");
             console.log("   MAX代币余额:", ethers.formatEther(await maxToken.balanceOf(user1.address)), "MAX");
-            console.log("   USDT余额:", ethers.formatUnits(await usdt.balanceOf(user1.address), 6), "USDT");
+            console.log("   USDT余额:", ethers.formatUnits(await usdt.balanceOf(user1.address), USDT_DECIMALS), "USDT");
             console.log("   NFT数量:", await maxNFT.balanceOf(user1.address));
             console.log("   质押数量:", ethers.formatEther(await maxStake.stakedAmount(user1.address)), "MAX");
             console.log("   待领取质押奖励:", ethers.formatEther(await maxStake.getPendingReward(user1.address)), "MAX");
             console.log("   LP份额:", ethers.formatEther(await maxLiquidityVault.lpShares(user1.address)));
             console.log("   推荐人:", await maxReferral.parent(user1.address));
-            console.log("   个人业绩:", ethers.formatUnits(await maxReferral.personalPerformance(user1.address), 6), "USDT");
-            console.log("   小区业绩:", ethers.formatUnits(await maxReferral.getMinTeamPerformance(user1.address), 6), "USDT");
-            console.log("   大区业绩:", ethers.formatUnits(await maxReferral.getMaxTeamPerformance(user1.address), 6), "USDT");
+            console.log("   个人业绩:", ethers.formatUnits(await maxReferral.personalPerformance(user1.address), USDT_DECIMALS), "USDT");
+            console.log("   小区业绩:", ethers.formatUnits(await maxReferral.getMinTeamPerformance(user1.address), USDT_DECIMALS), "USDT");
+            console.log("   大区业绩:", ethers.formatUnits(await maxReferral.getMaxTeamPerformance(user1.address), USDT_DECIMALS), "USDT");
             console.log("   用户等级:", await maxReferral.userLevel(user1.address));
         });
     });
