@@ -453,7 +453,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             
             // 通过Router卖出（需要先添加流动性才能卖出）
             // 这里我们直接测试transfer到pair，模拟卖出
-            const deadline = Math.floor(Date.now() / 1000) + 3600*24*30;
+            const deadline = BigInt(await time.latest()) + 30n * 24n * 60n * 60n;
             
             try {
                 // 检查 Pair 储备量
