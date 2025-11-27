@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
+import { time } from "@nomicfoundation/hardhat-network-helpers";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -128,6 +129,56 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             console.log("   ✅ 用户1成功购买", nftAmount, "个NFT");
             console.log("   💰 花费:", ethers.formatUnits(totalPrice, 6), "USDT");
         });
+
+        it("购买NFT后应正确记录NFT信息和列表", async function () {
+            const price = await maxNFT.PRICE();
+            await usdt.connect(user1).approve(nftAddress, price);
+
+            const supplyBefore = await maxNFT.totalSupply();
+            await maxNFT.connect(user1).buy(1);
+            const supplyAfter = await maxNFT.totalSupply();
+
+            expect(supplyAfter).to.equal(supplyBefore + 1n);
+            const tokenId = supplyAfter;
+
+            const info = await maxNFT.nftInfo(tokenId);
+            expect(info.mintTime).to.be.greaterThan(0);
+            expect(info.claimedEpochs).to.equal(0);
+
+            const ownerOfToken = await maxNFT.ownerOf(tokenId);
+            expect(ownerOfToken).to.equal(user1.address);
+            expect(await maxNFT.balanceOf(user1.address)).to.be.greaterThan(0n);
+
+            const claimable = await maxNFT.getClaimableAmount(user1.address);
+            expect(claimable).to.equal(0);
+
+            console.log("   📘 新NFT编号:", tokenId.toString());
+        });
+
+        it("持有NFT并等待释放周期后可以领取MAX代币", async function () {
+            const price = await maxNFT.PRICE();
+            const currentBalance = await maxNFT.balanceOf(user1.address);
+            if (currentBalance === 0n) {
+                await usdt.connect(user1).approve(nftAddress, price);
+                await maxNFT.connect(user1).buy(1);
+            }
+
+            // 补充NFT合约的MAX余额用于发放
+            const topUpAmount = ethers.parseEther("2000");
+            await maxToken.connect(deployer).transfer(nftAddress, topUpAmount);
+
+            await time.increase(31 * 24 * 60 * 60); // 超过一个释放周期
+
+            const claimableBefore = await maxNFT.getClaimableAmount(user1.address);
+            expect(claimableBefore).to.be.greaterThan(0);
+
+            const tokenBalanceBefore = await maxToken.balanceOf(user1.address);
+            await maxNFT.connect(user1).triggerRelease(user1.address);
+            const tokenBalanceAfter = await maxToken.balanceOf(user1.address);
+
+            expect(tokenBalanceAfter - tokenBalanceBefore).to.equal(claimableBefore);
+            console.log("   💎 释放MAX:", ethers.formatEther(claimableBefore));
+        });
     });
     
     describe("场景2: 建立推荐关系", function () {
@@ -166,6 +217,13 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
         });
     });
     
+    async function getStakeOwnerSigner() {
+        const stakeOwnerAddress = await maxStake.owner();
+        if (stakeOwnerAddress.toLowerCase() === deployer.address.toLowerCase()) return deployer;
+        if (stakeOwnerAddress.toLowerCase() === projectWallet.address.toLowerCase()) return projectWallet;
+        return await ethers.getImpersonatedSigner(stakeOwnerAddress);
+    }
+
     describe("场景3: 用户质押 MAX 代币", function () {
         it("用户1质押 1000 MAX", async function () {
             const stakeAmount = ethers.parseEther("10000");
@@ -198,6 +256,61 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             console.log("   💰 质押后余额:", ethers.formatEther(balanceAfter), "MAX");
             console.log("   💰 质押前质押数量:", ethers.formatEther(stakedBefore), "MAX");
             console.log("   💰 质押后质押数量:", ethers.formatEther(stakedAfter), "MAX");
+        });
+
+        it("添加奖励后用户能够领取", async function () {
+            const rewardAmount = ethers.parseEther("5000");
+
+            // 确保质押合约有足够的MAX代币作为奖励来源
+            await maxToken.connect(deployer).transfer(stakeAddress, rewardAmount);
+
+            const stakeOwnerSigner = await getStakeOwnerSigner();
+            await maxStake.connect(stakeOwnerSigner).addReward(rewardAmount, "TEST_BONUS");
+
+            const pendingBefore = await maxStake.getPendingReward(user1.address);
+            expect(pendingBefore).to.be.greaterThan(0);
+
+            const balanceBefore = await maxToken.balanceOf(user1.address);
+            const tx = await maxStake.connect(user1).claim();
+            await expect(tx)
+                .to.emit(maxStake, "RewardClaimed")
+                .withArgs(user1.address, pendingBefore);
+
+            const balanceAfter = await maxToken.balanceOf(user1.address);
+            expect(balanceAfter - balanceBefore).to.equal(pendingBefore);
+
+            await maxStake.connect(user1).triggerUpdate();
+            const pendingStored = await maxStake.pendingReward(user1.address);
+            expect(pendingStored).to.equal(0);
+        });
+
+        it("claimAndStake 应自动复投奖励", async function () {
+            const rewardAmount = ethers.parseEther("3000");
+            await maxToken.connect(deployer).transfer(stakeAddress, rewardAmount);
+
+            const stakeOwnerSigner = await getStakeOwnerSigner();
+            await maxStake.connect(stakeOwnerSigner).addReward(rewardAmount, "TEST_COMPOUND");
+
+            const stakeBefore = await maxStake.stakedAmount(user1.address);
+            const pendingBefore = await maxStake.getPendingReward(user1.address);
+            expect(pendingBefore).to.be.greaterThan(0);
+
+            await maxStake.connect(user1).claimAndStake();
+
+            const stakeAfter = await maxStake.stakedAmount(user1.address);
+            expect(stakeAfter).to.equal(stakeBefore + pendingBefore);
+
+            const pendingAfter = await maxStake.getPendingReward(user1.address);
+            expect(pendingAfter).to.equal(0);
+        });
+
+        it("用户不能提取超过质押数量的MAX", async function () {
+            const userStake = await maxStake.stakedAmount(user1.address);
+            expect(userStake).to.be.greaterThan(0);
+
+            await expect(
+                maxStake.connect(user1).unstake(userStake + ethers.parseEther("1"))
+            ).to.be.revertedWith("MAXStake: insufficient staked");
         });
     });
     
@@ -340,7 +453,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
             
             // 通过Router卖出（需要先添加流动性才能卖出）
             // 这里我们直接测试transfer到pair，模拟卖出
-            const deadline = Math.floor(Date.now() / 1000) + 60 * 20;
+            const deadline = Math.floor(Date.now() / 1000) + 3600*24*30;
             
             try {
                 // 检查 Pair 储备量

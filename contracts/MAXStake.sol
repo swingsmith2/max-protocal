@@ -166,12 +166,18 @@ contract MAXStake is MAXAdmin, MAXReentrancyGuard {
     
     // 更新用户奖励
     function _updateReward(address user) internal {
-        if (stakedAmount[user] > 0) {
-            uint256 pending = (stakedAmount[user] * accRewardPerShare) / 1e18 - userRewardDebt[user];
-            if (pending > 0) {
-                pendingReward[user] += pending;
-            }
+        uint256 staked = stakedAmount[user];
+        if (staked == 0) {
+            userRewardDebt[user] = 0;
+            return;
         }
+
+        uint256 accumulated = (staked * accRewardPerShare) / 1e18;
+        uint256 pending = accumulated - userRewardDebt[user];
+        if (pending > 0) {
+            pendingReward[user] += pending;
+        }
+        userRewardDebt[user] = accumulated;
     }
     
     // 触发更新奖励（通过交易、转账等触发）
