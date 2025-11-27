@@ -242,6 +242,7 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
     
     // 入金
     function deposit(uint256 amountUSDT) external nonReentrant {
+        require(amountUSDT > 0, "MAXLiquidityVault: zero input amount");
         bytes32 depositSwitch = keccak256("DEPOSIT_SWITCH");
         require(switches[depositSwitch], "MAXLiquidityVault: deposit is closed");
         
