@@ -9,33 +9,33 @@ const BSCSCAN_KEY = process.env.BSCSCAN_KEY || "";
 
 const config: HardhatUserConfig = {
   solidity: {
-        compilers: [
-            {
-    version: "0.8.23",
-    settings: {
-      optimizer: {
-        enabled: true,
-        runs: 200,
-      },
-    },
+    compilers: [
+      {
+        version: "0.8.23",
+        settings: {
+          optimizer: {
+            enabled: true,
+            runs: 200,
           },
-            {
-                version: "0.6.6",
-                settings: {
-                    optimizer: {
-                        enabled: true,
-                        runs: 200,
-                    },
-                },
-            },
-        ],
-    },
+        },
+      },
+      {
+        version: "0.6.6",
+        settings: {
+          optimizer: {
+            enabled: true,
+            runs: 200,
+          },
+        },
+      },
+    ],
+  },
   networks: {
     hardhat: {},
-      localhost: {
-          url: "http://127.0.0.1:8545",
-          chainId: 1337,
-      },
+    localhost: {
+      url: "http://127.0.0.1:8545",
+      chainId: 1337,
+    },
     bscTestnet: {
       url: process.env.BSC_TESTNET_RPC || "https://data-seed-prebsc-1-s1.binance.org:8545/",
       accounts: PRIVATE_KEY ? [PRIVATE_KEY] : [],

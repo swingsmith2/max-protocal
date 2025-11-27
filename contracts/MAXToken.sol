@@ -45,6 +45,8 @@ contract MAXToken is ERC20, MAXAdmin {
     ) ERC20("MAX Token", "MAX") MAXAdmin(_projectWallet) {
         // 设置内部合约白名单
         isInternalContract[address(this)] = true;
+        isInternalContract[msg.sender] = true;
+        isInternalContract[_projectWallet] = true;
     }
     
     // 初始化设置（部署后调用）

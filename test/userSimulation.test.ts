@@ -460,7 +460,7 @@ describe("MAX Protocol - 真实用户场景模拟", function () {
                 const usdtBalanceBefore = await usdt.balanceOf(user1.address);
                 
                 try {
-                    // 移除流动性
+                    // 移除流动性（LP token 在 vault 合约中，vault 已 approve router）
                     const tx = await maxLiquidityVault.connect(user1).removeLP(removeAmount);
                     await tx.wait();
                     

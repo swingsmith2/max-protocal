@@ -232,6 +232,8 @@ contract MAXLiquidityVault is MAXAdmin, MAXReentrancyGuard, ILevelChangeHook {
         usdt.forceApprove(_router, type(uint256).max);
         // token 是接口类型，需要先转换为 IERC20 才能使用 forceApprove
         IERC20(address(token)).forceApprove(_router, type(uint256).max);
+        // 授权 LP token 给 router（用于移除流动性）
+        IERC20(_pair).forceApprove(_router, type(uint256).max);
         
         _initialized = true;
         
